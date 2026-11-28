@@ -1,3 +1,4 @@
+
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import Home from "./pages/Home";
@@ -5,6 +6,7 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
 import LectorManagement from "./pages/LectorManagement";
 import MonthlyScheduling from "./pages/MonthlyScheduling_NEW";
+import AIChat from "./pages/AIChat";
 
 import AdminLayout from "./components/AdminLayout";
 
@@ -26,8 +28,6 @@ export default function App() {
 
         <Route path="/admin/login" element={<AdminLogin />} />
 
- 
-
         {/* Protected admin pages */}
         <Route
           path="/admin"
@@ -41,6 +41,7 @@ export default function App() {
           <Route path="dashboard" element={<AdminDashboard />} />
           <Route path="lectors" element={<LectorManagement />} />
           <Route path="scheduling" element={<MonthlyScheduling />} />
+          <Route path="ai-chat" element={<AIChat />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

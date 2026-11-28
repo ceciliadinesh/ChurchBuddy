@@ -1,4 +1,4 @@
-
+from app.routers.auth import get_current_admin
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -130,7 +130,10 @@ def submit_availability(
         "monthly_form_id": new_submission.monthly_form_id
     }
 
-@router.get("/monthly-form/{monthly_form_id}")
+@router.get(
+    "/monthly-form/{monthly_form_id}",
+    dependencies=[Depends(get_current_admin)]
+)
 def get_monthly_availability(
     monthly_form_id: int,
     db: Session = Depends(get_db)

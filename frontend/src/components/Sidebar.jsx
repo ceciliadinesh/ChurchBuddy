@@ -1,9 +1,10 @@
+
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   UsersRound,
   CalendarDays,
-  ClipboardList,
+  MessageCircle,
   LogOut,
   Flower2,
   X,
@@ -25,7 +26,11 @@ const links = [
     path: "/admin/scheduling",
     icon: CalendarDays,
   },
- 
+  {
+    title: "AI Chat",
+    path: "/admin/ai-chat",
+    icon: MessageCircle,
+  },
 ];
 
 export default function Sidebar({ open, onClose }) {

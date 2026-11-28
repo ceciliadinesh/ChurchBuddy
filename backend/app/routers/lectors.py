@@ -1,4 +1,4 @@
-
+from app.routers.auth import get_current_admin
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -9,7 +9,9 @@ from app import schemas
 
 router = APIRouter(
     prefix="/lectors",
-    tags=["Lectors"]
+    tags=["Lectors"],
+    dependencies=[Depends(get_current_admin)]
+
 )
 
 

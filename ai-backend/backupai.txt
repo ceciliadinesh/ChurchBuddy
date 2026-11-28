@@ -1,0 +1,972 @@
+
+const express = require("express");
+const cors = require("cors");
+const axios = require("axios");
+const { distance } = require("fastest-levenshtein");
+require("dotenv").config();
+
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+const PORT = 3002;
+const FASTAPI_URL = "http://127.0.0.1:8000";
+const OLLAMA_URL = "http://localhost:11434/api/generate";
+const OLLAMA_MODEL = "llama3.2:3b";
+
+const monthNames = [
+    "january", "february", "march", "april",
+    "may", "june", "july", "august",
+    "september", "october", "november", "december"
+];
+
+const monthAliases = [
+    /\bjan(?:uary)?\b/i,
+    /\bfeb(?:ruary)?\b/i,
+    /\bmar(?:ch)?\b/i,
+    /\bapr(?:il)?\b/i,
+    /\bmay\b/i,
+    /\bjun(?:e)?\b/i,
+    /\bjul(?:y)?\b/i,
+    /\baug(?:ust)?\b/i,
+    /\bsep(?:t(?:ember)?)?\b/i,
+    /\boct(?:ober)?\b/i,
+    /\bnov(?:ember)?\b/i,
+    /\bdec(?:ember)?\b/i
+];
+
+// ------------------------------------
+// CHURCHBUDDY API FUNCTIONS
+// ------------------------------------
+
+async function getMonthlyForms(authorization) {
+    const response = await axios.get(
+        `${FASTAPI_URL}/monthly-forms/`,
+        { headers: { Authorization: authorization } }
+    );
+
+    return response.data;
+}
+
+async function getMonthlyAvailability(authorization, formId) {
+    const response = await axios.get(
+        `${FASTAPI_URL}/availability/monthly-form/${formId}`,
+        { headers: { Authorization: authorization } }
+    );
+
+    return response.data;
+}
+
+async function getAssignments(authorization, formId) {
+    const response = await axios.get(
+        `${FASTAPI_URL}/assignments/${formId}`,
+        { headers: { Authorization: authorization } }
+    );
+
+    return response.data;
+}
+
+async function getLectors(authorization) {
+    const response = await axios.get(
+        `${FASTAPI_URL}/lectors/`,
+        { headers: { Authorization: authorization } }
+    );
+
+    return response.data;
+}
+
+// ------------------------------------
+// NAME AND DATE HELPERS
+// ------------------------------------
+
+function normalizeName(value) {
+    return String(value || "")
+        .toLowerCase()
+        .replace(/[^a-z\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function getRequestedMonth(message) {
+    for (let i = 0; i < monthAliases.length; i++) {
+        if (monthAliases[i].test(message)) {
+            return i + 1;
+        }
+    }
+
+    return null;
+}
+
+function getRequestedYear(message) {
+    const match = message.match(/\b20\d{2}\b/);
+    return match ? Number(match[0]) : null;
+}
+
+function getRequestedDate(message) {
+    const monthPattern =
+        "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+
+    const patterns = [
+        new RegExp(`\\b(\\d{1,2})\\s+${monthPattern}(?:\\s+(20\\d{2}))?\\b`, "i"),
+        new RegExp(`\\b${monthPattern}\\s+(\\d{1,2})(?:,?\\s+(20\\d{2}))?\\b`, "i")
+    ];
+
+    for (const pattern of patterns) {
+        const match = message.match(pattern);
+
+        if (!match) continue;
+
+        let day;
+        let monthText;
+        let year;
+
+        if (/^\d/.test(match[1])) {
+            day = Number(match[1]);
+            monthText = match[2];
+            year = match[3] ? Number(match[3]) : null;
+        } else {
+            monthText = match[1];
+            day = Number(match[2]);
+            year = match[3] ? Number(match[3]) : null;
+        }
+
+        const monthIndex = monthNames.findIndex(month =>
+            month.startsWith(monthText.toLowerCase().slice(0, 3))
+        );
+
+        if (monthIndex < 0 || day < 1 || day > 31) {
+            return null;
+        }
+
+        return {
+            day,
+            month: monthIndex + 1,
+            year
+        };
+    }
+
+    return null;
+}
+
+// ------------------------------------
+// LECTOR NAME MATCHING
+// ------------------------------------
+
+function findLectorMatches(message, lectors) {
+    const question = normalizeName(message);
+    const words = question.split(" ");
+
+    const fullMatches = [];
+    const firstNameMatches = [];
+
+    for (const lector of lectors) {
+        const firstName = normalizeName(lector.first_name);
+        const lastName = normalizeName(lector.last_name);
+        const fullName = `${firstName} ${lastName}`.trim();
+
+        if (!firstName) continue;
+
+        if (fullName && question.includes(fullName)) {
+            fullMatches.push(lector);
+            continue;
+        }
+
+        if (words.includes(firstName)) {
+            firstNameMatches.push(lector);
+        }
+    }
+
+    if (fullMatches.length === 1) {
+        return { lector: fullMatches[0], ambiguous: false };
+    }
+
+    if (fullMatches.length > 1) {
+        return { candidates: fullMatches, ambiguous: true };
+    }
+
+    if (firstNameMatches.length === 1) {
+        return { lector: firstNameMatches[0], ambiguous: false };
+    }
+
+    if (firstNameMatches.length > 1) {
+        return { candidates: firstNameMatches, ambiguous: true };
+    }
+
+    const fuzzyMatches = [];
+
+    for (const lector of lectors) {
+        const firstName = normalizeName(lector.first_name);
+
+        if (!firstName) continue;
+
+        let bestDistance = Infinity;
+
+        for (const word of words) {
+            if (word.length < 3) continue;
+
+            const difference = distance(word, firstName);
+
+            if (difference < bestDistance) {
+                bestDistance = difference;
+            }
+        }
+
+        const allowedDistance = firstName.length <= 5 ? 1 : 2;
+
+        if (bestDistance <= allowedDistance) {
+            fuzzyMatches.push({
+                lector,
+                score: bestDistance
+            });
+        }
+    }
+
+    if (!fuzzyMatches.length) return null;
+
+    fuzzyMatches.sort((a, b) => a.score - b.score);
+
+    const bestScore = fuzzyMatches[0].score;
+
+    const bestMatches = fuzzyMatches.filter(
+        item => item.score === bestScore
+    );
+
+    if (bestMatches.length > 1) {
+        return {
+            candidates: bestMatches.map(item => item.lector),
+            ambiguous: true
+        };
+    }
+
+    return {
+        lector: bestMatches[0].lector,
+        ambiguous: false
+    };
+}
+
+// ------------------------------------
+// DIRECT ANSWER HELPERS
+// ------------------------------------
+
+function buildPhoneReply(lector) {
+    const fullName = `${lector.first_name} ${lector.last_name}`;
+
+    if (!lector.phone) {
+        return `I couldn't find a saved phone number for ${fullName}.`;
+    }
+
+    return `${fullName}'s registered phone number is ${lector.phone}.`;
+}
+
+function buildDuplicateNamesReply(lectors) {
+    const groups = {};
+
+    for (const lector of lectors) {
+        const firstName = normalizeName(lector.first_name);
+
+        if (!firstName) continue;
+
+        if (!groups[firstName]) {
+            groups[firstName] = [];
+        }
+
+        groups[firstName].push(
+            `${lector.first_name} ${lector.last_name}`
+        );
+    }
+
+    const duplicates = Object.values(groups)
+        .filter(group => group.length > 1);
+
+    if (!duplicates.length) {
+        return "There are no duplicate first names in the current lector list.";
+    }
+
+    return "I found these duplicate first names:\n\n" +
+        duplicates.map(group => `• ${group.join(", ")}`).join("\n");
+}
+
+// ------------------------------------
+// DATE-BASED AVAILABILITY CALCULATION
+// ------------------------------------
+
+function getLectorsAvailableOnDate(date, availability, lectors) {
+    const requestedDate = new Date(
+        Date.UTC(date.year, date.month - 1, date.day)
+    );
+
+    const weekdayNames = [
+        "Sunday", "Monday", "Tuesday", "Wednesday",
+        "Thursday", "Friday", "Saturday"
+    ];
+
+    const weekday = weekdayNames[requestedDate.getUTCDay()];
+    const isWeekend = weekday === "Saturday" || weekday === "Sunday";
+
+    const dateString =
+        `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
+
+    const eligible = [];
+
+    for (const record of availability) {
+        const dayType = String(
+            record.day_availability || ""
+        ).toLowerCase();
+
+        let dayMatches = false;
+
+        if (dayType === "all_days") {
+            dayMatches = true;
+        } else if (dayType === "weekdays") {
+            dayMatches = !isWeekend;
+        } else if (dayType === "weekends") {
+            dayMatches = isWeekend;
+        } else if (dayType === "specific_days") {
+            dayMatches = (record.available_days || []).some(
+                day => String(day).toLowerCase() === weekday.toLowerCase()
+            );
+        }
+
+        if (!dayMatches) continue;
+
+        const isUnavailable = (record.unavailable_dates || []).some(item => {
+            const start = String(item.start_date || "").slice(0, 10);
+            const end = String(item.end_date || "").slice(0, 10);
+
+            return dateString >= start && dateString <= end;
+        });
+
+        if (isUnavailable) continue;
+
+        const lector = lectors.find(person =>
+            Number(person.id) === Number(record.lector_id)
+        );
+
+        if (!lector) continue;
+
+        eligible.push({
+            name: `${lector.first_name} ${lector.last_name}`,
+            preferredTiming: record.mass_preference || "Not specified",
+            responsibilities: record.responsibilities || []
+        });
+    }
+
+    return {
+        weekday,
+        lectors: eligible
+    };
+}
+
+// ------------------------------------
+// INDIVIDUAL LECTOR AVAILABILITY
+// ------------------------------------
+
+function buildAvailabilityReply(lector, records, formTitle) {
+    const fullName = `${lector.first_name} ${lector.last_name}`;
+
+    if (!records.length) {
+        return `I couldn't find an availability submission for ${fullName} in ${formTitle}.`;
+    }
+
+    const paragraphs = records.map(record => {
+        const days = record.day_availability || "unspecified days";
+
+        const specificDays = record.available_days?.length
+            ? ` Their selected specific days are ${record.available_days.join(", ")}.`
+            : "";
+
+        const preference = record.mass_preference || "not specified";
+
+        const responsibilities = record.responsibilities?.length
+            ? record.responsibilities.join(", ")
+            : "not specified";
+
+        const unavailableDates = record.unavailable_dates?.length
+            ? " They have listed these unavailable dates: " +
+              record.unavailable_dates.map(item =>
+                  `${item.start_date} to ${item.end_date}${item.reason ? ` (${item.reason})` : ""}`
+              ).join("; ") + "."
+            : " They have not listed any unavailable dates.";
+
+        const requests = record.additional_requests
+            ? ` Additional requests: ${record.additional_requests}.`
+            : "";
+
+        return `They are available on ${days}.${specificDays} Their preferred Mass timing is ${preference}. They are willing to serve in ${responsibilities}.${unavailableDates}${requests}`;
+    });
+
+    return `${fullName} has submitted their availability for ${formTitle}. ${paragraphs.join(" ")} This is their submitted availability, not their final Mass assignment schedule.`;
+}
+
+// ------------------------------------
+// LECTOR ASSIGNMENT HELPERS
+// ------------------------------------
+
+function buildAssignmentReply(lector, assignments, formTitle) {
+    const fullName = `${lector.first_name} ${lector.last_name}`;
+
+    const records = assignments
+        .filter(item =>
+            Number(item.lector_id) === Number(lector.id)
+        )
+        .sort((a, b) =>
+            a.assignment_date.localeCompare(b.assignment_date)
+        );
+
+    if (!records.length) {
+        return `${fullName} has no assigned Masses in ${formTitle}.`;
+    }
+
+    const details = records.map((item, index) => {
+        const [year, month, day] = item.assignment_date.split("-");
+        const date = `${Number(day)} ${monthNames[Number(month) - 1]} ${year}`;
+
+        return `${index + 1}. ${date} - ${item.mass_time} - ${item.responsibility}`;
+    });
+
+    return `${fullName} is assigned to ${records.length} Masses in ${formTitle}:\n\n${details.join("\n")}`;
+}
+
+function buildResponsibilityCountReply(lector, assignments, formTitle) {
+    const fullName = `${lector.first_name} ${lector.last_name}`;
+
+    const records = assignments.filter(item =>
+        Number(item.lector_id) === Number(lector.id)
+    );
+
+    const counts = {
+        Reading: 0,
+        Angelus: 0,
+        POF: 0
+    };
+
+    for (const item of records) {
+        const responsibility = normalizeName(item.responsibility);
+
+        if (responsibility.includes("reading")) {
+            counts.Reading++;
+        }
+
+        if (responsibility.includes("angelus")) {
+            counts.Angelus++;
+        }
+
+        if (
+            responsibility === "pof" ||
+            responsibility.includes("prayer of the faithful")
+        ) {
+            counts.POF++;
+        }
+    }
+
+    return `${fullName}'s assignments for ${formTitle}:\n\n` +
+        `Total assignments: ${records.length}\n` +
+        `Reading: ${counts.Reading}\n` +
+        `Angelus: ${counts.Angelus}\n` +
+        `POF: ${counts.POF}`;
+}
+
+// ------------------------------------
+// DAILY ASSIGNMENT SUMMARY
+// ------------------------------------
+
+function buildDailyAssignmentReply(date, assignments, lectors) {
+    const dateString =
+        `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
+
+    const dailyAssignments = assignments
+        .filter(item => item.assignment_date === dateString)
+        .sort((a, b) =>
+            String(a.mass_time).localeCompare(String(b.mass_time))
+        );
+
+    if (!dailyAssignments.length) {
+        return `I couldn't find any assignments for ${date.day} ${monthNames[date.month - 1]} ${date.year}.`;
+    }
+
+    const rows = dailyAssignments.map(item => {
+        const lector = lectors.find(person =>
+            Number(person.id) === Number(item.lector_id)
+        );
+
+        const lectorName = lector
+            ? `${lector.first_name} ${lector.last_name}`
+            : "Lector name not found";
+
+        return `| ${item.mass_time} | ${lectorName} | ${item.responsibility} |`;
+    });
+
+    return `Assignments for ${date.day} ${monthNames[date.month - 1]} ${date.year}:\n\n` +
+        `| Mass time | Lector | Responsibility |\n` +
+        `|---|---|---|\n` +
+        rows.join("\n");
+}
+
+// ------------------------------------
+// ADMIN AUTHENTICATION
+// ------------------------------------
+
+async function requireAdmin(req, res, next) {
+    const authorization = req.headers.authorization;
+
+    if (!authorization || !authorization.startsWith("Bearer ")) {
+        return res.status(401).json({
+            error: "Admin authentication required."
+        });
+    }
+
+    try {
+        await axios.get(`${FASTAPI_URL}/auth/admin/verify`, {
+            headers: { Authorization: authorization }
+        });
+
+        req.adminAuthorization = authorization;
+        next();
+
+    } catch (error) {
+        return res.status(401).json({
+            error: "Invalid or expired admin token."
+        });
+    }
+}
+
+// ------------------------------------
+// BASIC TEST ROUTES
+// ------------------------------------
+
+app.get("/", (req, res) => {
+    res.json({
+        message: "ChurchBuddy AI Backend is running!"
+    });
+});
+
+app.get("/api/test-data", requireAdmin, async (req, res) => {
+    try {
+        const [lectors, monthlyForms] = await Promise.all([
+            getLectors(req.adminAuthorization),
+            getMonthlyForms(req.adminAuthorization)
+        ]);
+
+        res.json({
+            lectorCount: lectors.length,
+            monthlyForms
+        });
+
+    } catch (error) {
+        console.error("ChurchBuddy data error:", error.message);
+
+        res.status(500).json({
+            error: "Unable to retrieve ChurchBuddy data."
+        });
+    }
+});
+
+app.get("/api/test-month-data", requireAdmin, async (req, res) => {
+    try {
+        const formId = Number(req.query.formId || 1);
+
+        const [availability, assignments] = await Promise.all([
+            getMonthlyAvailability(req.adminAuthorization, formId),
+            getAssignments(req.adminAuthorization, formId)
+        ]);
+
+        res.json({
+            availabilityCount: availability.length,
+            assignmentCount: assignments.length
+        });
+
+    } catch (error) {
+        console.error("Monthly data error:", error.message);
+
+        res.status(500).json({
+            error: "Unable to retrieve monthly data."
+        });
+    }
+});
+
+// ------------------------------------
+// CHURCHBUDDY AI CHAT
+// ------------------------------------
+
+app.post("/api/chat", requireAdmin, async (req, res) => {
+    try {
+        const { message } = req.body;
+
+        if (
+            !message ||
+            typeof message !== "string" ||
+            !message.trim()
+        ) {
+            return res.status(400).json({
+                error: "Message is required."
+            });
+        }
+
+        const authorization = req.adminAuthorization;
+
+        const [lectors, monthlyForms] = await Promise.all([
+            getLectors(authorization),
+            getMonthlyForms(authorization)
+        ]);
+
+        // ------------------------------------
+        // DUPLICATE NAME QUESTIONS
+        // ------------------------------------
+
+        const asksDuplicateNames =
+            /\b(duplicate|same name|same first name|names are repeated|common first names|share a first name)\b/i.test(message);
+
+        if (asksDuplicateNames) {
+            return res.json({
+                reply: buildDuplicateNamesReply(lectors)
+            });
+        }
+
+        // ------------------------------------
+        // IDENTIFY MONTH, YEAR AND DATE
+        // ------------------------------------
+
+        const requestedMonth = getRequestedMonth(message);
+        const requestedYear = getRequestedYear(message);
+        const requestedDate = getRequestedDate(message);
+
+        const monthlyIntent =
+            /\b(available|availability|unavailable|assignment|assignments|assigned|schedule|scheduled|mass|reading|angelus|pof|duties|responsibilities)\b/i.test(message) ||
+            Boolean(requestedDate);
+
+        let selectedForm = null;
+        let availability = [];
+        let assignments = [];
+
+        if (monthlyIntent) {
+            if (!requestedMonth) {
+                return res.json({
+                    reply: "Which month would you like me to check? For example: December 2026."
+                });
+            }
+
+            const matchingForms = monthlyForms.filter(form =>
+                Number(form.month) === requestedMonth &&
+                (!requestedYear || Number(form.year) === requestedYear)
+            );
+
+            if (matchingForms.length === 0) {
+                const yearText = requestedYear ? ` ${requestedYear}` : "";
+
+                return res.json({
+                    reply: `I couldn't find a monthly form for ${monthNames[requestedMonth - 1]}${yearText}.`
+                });
+            }
+
+            if (matchingForms.length > 1) {
+                return res.json({
+                    reply: `I found more than one ${monthNames[requestedMonth - 1]} form. Which year do you mean?`
+                });
+            }
+
+            selectedForm = matchingForms[0];
+
+            [availability, assignments] = await Promise.all([
+                getMonthlyAvailability(authorization, selectedForm.id),
+                getAssignments(authorization, selectedForm.id)
+            ]);
+        }
+
+        const formTitle = selectedForm
+            ? selectedForm.title
+            : "Not applicable";
+
+        // ------------------------------------
+        // DATE-BASED AVAILABILITY OR ASSIGNMENTS
+        // ------------------------------------
+
+        if (requestedDate) {
+            const dateYear = requestedDate.year || selectedForm.year;
+
+            const dateToCheck = {
+                ...requestedDate,
+                year: dateYear
+            };
+
+            const actualDate = new Date(Date.UTC(
+                dateToCheck.year,
+                dateToCheck.month - 1,
+                dateToCheck.day
+            ));
+
+            if (
+                actualDate.getUTCFullYear() !== dateToCheck.year ||
+                actualDate.getUTCMonth() !== dateToCheck.month - 1 ||
+                actualDate.getUTCDate() !== dateToCheck.day
+            ) {
+                return res.json({
+                    reply: "Please provide a valid calendar date."
+                });
+            }
+
+            if (
+                Number(selectedForm.month) !== Number(dateToCheck.month) ||
+                Number(selectedForm.year) !== Number(dateToCheck.year)
+            ) {
+                return res.json({
+                    reply: `The date you asked about does not match the selected monthly form, ${formTitle}.`
+                });
+            }
+
+            const asksAvailabilityOnDate =
+                /\b(available|availability|unavailable)\b/i.test(message);
+
+            if (asksAvailabilityOnDate) {
+                const result = getLectorsAvailableOnDate(
+                    dateToCheck,
+                    availability,
+                    lectors
+                );
+
+                const dateLabel =
+                    `${result.weekday}, ${dateToCheck.day} ${monthNames[dateToCheck.month - 1]} ${dateToCheck.year}`;
+
+                if (result.lectors.length === 0) {
+                    return res.json({
+                        reply: `No lectors have submitted availability matching ${dateLabel}.`
+                    });
+                }
+
+                const rows = result.lectors.map(lector =>
+                    `| ${lector.name} | ${lector.preferredTiming} | ${lector.responsibilities.join(", ")} |`
+                );
+
+                return res.json({
+                    reply:
+                        `Lectors available according to their submitted availability for ${dateLabel}:\n\n` +
+                        `| Lector | Preferred timing | Responsibilities |\n` +
+                        `|---|---|---|\n` +
+                        rows.join("\n")
+                });
+            }
+
+            return res.json({
+                reply: buildDailyAssignmentReply(
+                    dateToCheck,
+                    assignments,
+                    lectors
+                )
+            });
+        }
+
+        // ------------------------------------
+        // EXACT COUNTS
+        // ------------------------------------
+
+        const asksCount =
+            /\b(how many|count|number of|total)\b/i.test(message);
+
+        if (
+            asksCount &&
+            /\b(availability|submissions)\b/i.test(message)
+        ) {
+            return res.json({
+                reply: `There are ${availability.length} availability submissions for ${formTitle}.`
+            });
+        }
+
+        if (
+            asksCount &&
+            /\b(assignments)\b/i.test(message)
+        ) {
+            return res.json({
+                reply: `There are ${assignments.length} assignments for ${formTitle}.`
+            });
+        }
+
+        if (
+            asksCount &&
+            /\b(lectors|readers)\b/i.test(message)
+        ) {
+            return res.json({
+                reply: `There are ${lectors.length} lector records in ChurchBuddy.`
+            });
+        }
+
+        // ------------------------------------
+        // MATCH A LECTOR
+        // ------------------------------------
+
+        const lectorMatch = findLectorMatches(message, lectors);
+
+        if (lectorMatch?.ambiguous) {
+            const names = lectorMatch.candidates.map(lector =>
+                `${lector.first_name} ${lector.last_name}`
+            );
+
+            return res.json({
+                reply:
+                    `I found ${names.length} matching lectors:\n\n` +
+                    names.map((name, index) => `${index + 1}. ${name}`).join("\n") +
+                    "\n\nWhich lector do you mean? Please provide the full name."
+            });
+        }
+
+        const matchedLector = lectorMatch?.lector || null;
+
+        // ------------------------------------
+        // PHONE NUMBER QUESTIONS
+        // ------------------------------------
+
+        const asksPhoneNumber =
+            /\b(phone|mobile|contact number|telephone)\b/i.test(message);
+
+        if (asksPhoneNumber) {
+            if (!matchedLector) {
+                return res.json({
+                    reply: "I couldn't identify the lector. Please provide their full name."
+                });
+            }
+
+            return res.json({
+                reply: buildPhoneReply(matchedLector)
+            });
+        }
+
+        // ------------------------------------
+        // RESPONSIBILITY COUNTS
+        // ------------------------------------
+
+        const asksResponsibilityCount =
+            asksCount &&
+            /\b(reading|angelus|pof|prayer of the faithful|responsibilit(?:y|ies)|duties)\b/i.test(message);
+
+        if (matchedLector && asksResponsibilityCount) {
+            return res.json({
+                reply: buildResponsibilityCountReply(
+                    matchedLector,
+                    assignments,
+                    formTitle
+                )
+            });
+        }
+
+        // ------------------------------------
+        // LECTOR ASSIGNMENTS
+        // ------------------------------------
+
+        const asksLectorAssignments =
+            /\b(assignment|assignments|assigned|scheduled)\b/i.test(message);
+
+        if (matchedLector && asksLectorAssignments) {
+            return res.json({
+                reply: buildAssignmentReply(
+                    matchedLector,
+                    assignments,
+                    formTitle
+                )
+            });
+        }
+
+        // ------------------------------------
+        // LECTOR AVAILABILITY
+        // ------------------------------------
+
+        const asksLectorAvailability =
+            /\b(availability|available|unavailable)\b/i.test(message);
+
+        const matchedAvailability = matchedLector
+            ? availability.filter(record =>
+                Number(record.lector_id) === Number(matchedLector.id)
+            )
+            : [];
+
+        if (matchedLector && asksLectorAvailability) {
+            return res.json({
+                reply: buildAvailabilityReply(
+                    matchedLector,
+                    matchedAvailability,
+                    formTitle
+                )
+            });
+        }
+
+        // ------------------------------------
+        // AI CONTEXT
+        // ------------------------------------
+
+        const context = {
+            lectors,
+            lector: matchedLector,
+            lectorAvailability: matchedAvailability,
+            monthlyForm: selectedForm,
+            assignments
+        };
+
+        // ------------------------------------
+        // ASK OLLAMA
+        // ------------------------------------
+
+        const response = await axios.post(
+            OLLAMA_URL,
+            {
+                model: OLLAMA_MODEL,
+
+                system: `You are ChurchBuddy AI, an assistant for church lector administration.
+
+Answer using ONLY the ChurchBuddy data supplied in the prompt.
+
+IMPORTANT RULES:
+- Never invent names, phone numbers, availability or assignments.
+- Never generate SQL queries.
+- Never pretend to query a database.
+- Do not guess or estimate counts.
+- Use only the supplied records.
+- If information is missing, clearly say so.
+- Answer in simple, friendly, natural language.
+- Use bullet points or tables when they make the answer clearer.
+- Do not change schedules or assignments.
+- Only answer about the selected month when monthly data is provided.
+- Never confuse submitted availability with final Mass assignments.
+- If a lector is provided, use that lector's matching records.
+- Never use another lector's availability as an answer.`,
+
+                prompt: `CHURCHBUDDY DATA:
+
+${JSON.stringify(context)}
+
+ADMINISTRATOR QUESTION:
+
+${message}
+
+Answer the administrator clearly using the supplied records.`,
+
+                stream: false,
+
+                options: {
+                    temperature: 0.1
+                }
+            }
+        );
+
+        return res.json({
+            reply: response.data.response
+        });
+
+    } catch (error) {
+        console.error(
+            "AI Error:",
+            error.response?.data || error.message
+        );
+
+        return res.status(500).json({
+            error: "AI service unavailable."
+        });
+    }
+});
+
+// ------------------------------------
+// START SERVER
+// ------------------------------------
+
+app.listen(PORT, () => {
+    console.log(
+        `ChurchBuddy AI Backend running on port ${PORT}`
+    );
+});
