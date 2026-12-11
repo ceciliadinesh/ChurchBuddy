@@ -1,0 +1,40 @@
+# Python AI service secrets
+python-ai-service/.env
+
+# Python virtual environment
+python-ai-service/.venv/
+
+# Python cache
+python-ai-service/__pycache__/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Node dependencies
+node_modules/
+
+# macOS metadata
+.DS_Store
+
+# Local backups and temporary files
+*.bak
+*.before_*
+*.pre_*
+backups/
+
+# Local archive files
+*.zip
+
+# Staging project snapshots and generated files
+*.before-*
+*.backup
+dist/
+**/node_modules
