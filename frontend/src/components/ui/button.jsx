@@ -1,3 +1,4 @@
+"use client";
 import { cva } from "class-variance-authority";
 import { cn } from "cn"
 import { Button as ButtonPrimitive, Link as LinkPrimitive } from "react-aria-components";
@@ -51,8 +52,9 @@ function Button({
       data-variant={variant}
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
-      {...props} />
-  );
+      {...props}
+    />
+  )
 }
 
 function LinkButton({
@@ -67,8 +69,9 @@ function LinkButton({
       data-variant={variant}
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
-      {...props} />
-  );
+      {...props}
+    />
+  )
 }
 
 export { Button, LinkButton, buttonVariants }

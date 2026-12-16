@@ -1,0 +1,98 @@
+# ChurchBuddy
+
+ChurchBuddy is a church lector management system with AI-powered features. It helps administrators manage lectors, collect monthly availability, organise Mass schedules and assignments, and find information by asking questions in natural language.
+
+## Features
+
+- **Lector management:** lector details and directory
+- **Lector registration:** details collected through Google Forms and Google Apps Script
+- **Availability:** monthly forms and submissions
+- **Mass scheduling:** Mass timings, slots and lector assignments
+- **Date management:** frozen and unavailable dates
+- **Sunday scheduling:** Sunday slots and notes
+- **AI assistant:** answers questions about church information
+- **Text extraction:** text from uploaded PDFs, and from images using OCR
+- **Schedule export:** PDF, Excel and PNG
+
+## Technology stack
+
+| Technology | Purpose |
+|---|---|
+| React, Vite | Frontend |
+| FastAPI (Python) | Main application API |
+| Node.js, Express | AI backend |
+| Python | Separate AI service |
+| PostgreSQL | Database |
+| Ollama | Runs AI models locally |
+| Llama 3.2 (3B) | Default language model |
+| Qwen 2.5 (3B) | Alternative supported model |
+| Tesseract OCR | Text extraction from images |
+| Google Forms, Google Apps Script | Lector detail collection |
+| Caddy | Reverse proxy |
+| ngrok | Public access |
+
+## Requirements
+
+- macOS
+- Python with virtual environments
+- Node.js and npm
+- PostgreSQL
+- Ollama
+- Tesseract OCR
+- Caddy
+- ngrok
+
+## Getting started
+
+PostgreSQL must be running before startup.
+
+```bash
+cd ~/Desktop/"MTECH PROJECTS"/ChurchBuddy
+./start.sh
+```
+
+| Service | Port |
+|---|---:|
+| Caddy | 8080 |
+| React frontend | 5173 |
+| FastAPI backend | 8000 |
+| Node.js AI backend | 3002 |
+| Python AI service | 8001 |
+
+## Access
+
+- Local: http://127.0.0.1:8080
+- Public: https://abdomen-delicate-coexist.ngrok-free.dev (works only while the ngrok tunnel is active)
+
+## Stop
+
+Run this from the project folder:
+
+```bash
+./stop.sh
+```
+
+This stops the application services and ngrok. PostgreSQL is left running.
+
+## Troubleshooting
+
+Check which services are running:
+
+```bash
+for p in 8000 8001 3002 5173 8080; do
+  if lsof -tiTCP:$p -sTCP:LISTEN >/dev/null; then
+    echo "RUNNING: $p"
+  else
+    echo "STOPPED: $p"
+  fi
+done
+```
+
+Service logs are in `/tmp/churchbuddy-run/`. If a service fails to start, check its `.log` file.
+
+## Daily workflow
+
+1. Open the ChurchBuddy folder in VS Code.
+2. Open the integrated terminal and run `./start.sh`.
+3. Open http://127.0.0.1:8080 and continue development.
+4. Run `./stop.sh` before shutting down.

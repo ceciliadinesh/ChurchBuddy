@@ -1,4 +1,6 @@
 import calendar
+import math
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,9 +25,8 @@ from app.models import (
 
 router = APIRouter(
     prefix="/assignments",
-    tags=["Assignments"],    
+    tags=["Assignments"],
     dependencies=[Depends(get_current_admin)]
-
 )
 
 
@@ -37,9 +38,6 @@ SUNDAY_FROZEN_TIMES = {
     time(7, 30),
     time(9, 45),
 }
-
-MAX_ASSIGNMENTS_PER_MONTH = 5
-
 
 def is_frozen_sunday_slot(assignment, mass_slot):
     """
@@ -244,7 +242,8 @@ def ensure_monthly_form_exists(
 
 
 # --------------------------------------------------
-# CHECK HARD SCHEDULING RESTRICTIONS
+# CHECK HARD SCHEDULING RESTRICTIONS (DB VERSION)
+# Used by the manual assignment route.
 # --------------------------------------------------
 
 def find_lector_assignment_conflict(
@@ -316,7 +315,8 @@ def get_responsibility_positions(
 
 
 # --------------------------------------------------
-# GET AVAILABILITY WARNINGS
+# GET AVAILABILITY WARNINGS (DB VERSION)
+# Used by the manual assignment route.
 # --------------------------------------------------
 
 def get_availability_warnings(
@@ -331,8 +331,6 @@ def get_availability_warnings(
 
     Manual assignments can override these warnings
     after administrator confirmation.
-
-    Automatic assignments cannot override them.
     """
 
     warnings = []
@@ -422,23 +420,134 @@ def get_availability_warnings(
 
 
 # --------------------------------------------------
-# CHECK AUTOMATIC ASSIGNMENT AVAILABILITY
+# AUTO-ASSIGN FILL STRATEGY
 # --------------------------------------------------
 
-def lector_meets_availability(
-    db: Session,
-    submission: AvailabilitySubmission,
-    assignment: Assignment,
-    mass_slot: MassSlot
-):
-    warnings = get_availability_warnings(
-        db,
-        submission,
-        assignment,
-        mass_slot
-    )
+SOFT_RULES = frozenset({"responsibility", "day", "time"})
 
-    return len(warnings) == 0
+# There is NO maximum per lector and NO fair-share cap.
+#
+# Fairness comes from always choosing the lector with the FEWEST
+# assignments, followed by a rebalancing step that evens out counts.
+# Slots are filled by relaxing preferences pass by pass until every
+# position is covered. EVERY pass still enforces the hard rules:
+# one Mass per day + one full rest day between serving days.
+#
+# (label, ignored_rules, include_non_submitters)
+FILL_PASSES = [
+    ("preferences_met", frozenset(), False),
+    ("ignore_responsibility", frozenset({"responsibility"}), False),
+    ("ignore_day_and_time", SOFT_RULES, False),
+    ("include_non_submitters", SOFT_RULES, True),
+]
+
+# Optional last pass (only with ?allow_unavailable=true).
+UNAVAILABLE_PASS = (
+    "include_unavailable",
+    SOFT_RULES | {"unavailable"},
+    True,
+)
+
+RULE_DESCRIPTIONS = {
+    "responsibility": "Did not select this responsibility",
+    "day": "Not one of the selected days",
+    "time": "Outside morning/evening preference",
+    "unavailable": "Marked this date as unavailable",
+}
+
+
+def load_availability_cache(db: Session, submissions):
+    """Preload every submission's preferences in 3 queries."""
+
+    submission_ids = [s.id for s in submissions]
+
+    responsibilities = defaultdict(set)
+    available_days = defaultdict(set)
+    unavailable_ranges = defaultdict(list)
+
+    if submission_ids:
+
+        for row in db.query(LectorResponsibility).filter(
+            LectorResponsibility.submission_id.in_(submission_ids)
+        ):
+            responsibilities[row.submission_id].add(row.responsibility)
+
+        for row in db.query(LectorAvailableDay).filter(
+            LectorAvailableDay.submission_id.in_(submission_ids)
+        ):
+            available_days[row.submission_id].add(row.day_name)
+
+        for row in db.query(UnavailableDate).filter(
+            UnavailableDate.submission_id.in_(submission_ids)
+        ):
+            unavailable_ranges[row.submission_id].append(
+                (row.start_date, row.end_date)
+            )
+
+    return responsibilities, available_days, unavailable_ranges
+
+
+def broken_availability_rules(
+    submission,
+    assignment,
+    mass_slot,
+    cache
+) -> set:
+    """In-memory version of get_availability_warnings, returning rule keys."""
+
+    responsibilities, available_days, unavailable_ranges = cache
+
+    broken = set()
+    target = assignment.assignment_date
+    weekday = target.weekday()
+
+    if assignment.responsibility not in responsibilities[submission.id]:
+        broken.add("responsibility")
+
+    if submission.day_availability == "weekdays" and weekday > 4:
+        broken.add("day")
+
+    elif submission.day_availability == "weekends" and weekday < 5:
+        broken.add("day")
+
+    elif (
+        submission.day_availability == "specific_days"
+        and target.strftime("%A") not in available_days[submission.id]
+    ):
+        broken.add("day")
+
+    is_morning = mass_slot.mass_time.hour < 12
+
+    if (
+        (submission.mass_preference == "Morning" and not is_morning)
+        or (submission.mass_preference == "Evening" and is_morning)
+    ):
+        broken.add("time")
+
+    for start, end in unavailable_ranges[submission.id]:
+        if start <= target <= end:
+            broken.add("unavailable")
+            break
+
+    return broken
+
+
+def conflicting_ids(schedule, lector_id, target_date, ignore=()):
+    """Hard rules: serving on the same day or an adjacent day = conflict."""
+
+    return [
+        assignment_id
+        for assignment_id, served_date in schedule[lector_id].items()
+        if assignment_id not in ignore
+        and abs((served_date - target_date).days) <= 1
+    ]
+
+
+def format_mass_time(mass_slot) -> str | None:
+    if mass_slot is None or mass_slot.mass_time is None:
+        return None
+
+    return mass_slot.mass_time.strftime("%I:%M %p").lstrip("0")
 
 
 # --------------------------------------------------
@@ -519,7 +628,7 @@ def generate_assignments(
                 # Completely skip Sunday 7:30 AM and 9:45 AM.
                 # No Angelus, Reading, POF, or dummy positions.
                 if (
-                    assignment_date.weekday() == 6
+                    weekday == 6
                     and mass_slot.mass_time in SUNDAY_FROZEN_TIMES
                 ):
                     continue
@@ -529,18 +638,13 @@ def generate_assignments(
                     assignment_date
                 )
 
-                requires_manual_assignment = (
-                    mass_slot.is_manual_only
-                )
+                requires_manual_assignment = mass_slot.is_manual_only
 
                 for responsibility, number_of_positions in (
                     required_positions.items()
                 ):
 
-                    for position in range(
-                        1,
-                        number_of_positions + 1
-                    ):
+                    for position in range(1, number_of_positions + 1):
 
                         existing = db.query(Assignment).filter(
                             Assignment.monthly_form_id == monthly_form_id,
@@ -560,25 +664,18 @@ def generate_assignments(
                                 not existing.is_manual
                                 and existing.lector_id is None
                                 and not existing.special_text
+                                and existing.is_protected
+                                != requires_manual_assignment
                             ):
-
-                                expected_protection = (
-                                    mass_slot.is_manual_only
+                                existing.is_protected = (
+                                    requires_manual_assignment
                                 )
-
-                                if (
-                                    existing.is_protected
-                                    != expected_protection
-                                ):
-                                    existing.is_protected = (
-                                        expected_protection
-                                    )
-                                    protection_updated_count += 1
+                                protection_updated_count += 1
 
                             skipped_count += 1
                             continue
 
-                        new_assignment = Assignment(
+                        db.add(Assignment(
                             monthly_form_id=monthly_form_id,
                             mass_slot_id=mass_slot.id,
                             assignment_date=assignment_date,
@@ -588,9 +685,8 @@ def generate_assignments(
                             special_text=None,
                             is_manual=False,
                             is_protected=requires_manual_assignment
-                        )
+                        ))
 
-                        db.add(new_assignment)
                         created_count += 1
 
         db.commit()
@@ -607,9 +703,7 @@ def generate_assignments(
         "positions_created": created_count,
         "existing_positions_skipped": skipped_count,
         "existing_protection_updated": protection_updated_count,
-        "legacy_positions_deleted": migration_result[
-            "deleted_positions"
-        ],
+        "legacy_positions_deleted": migration_result["deleted_positions"],
         "special_text_entries_transferred": migration_result[
             "special_text_entries_transferred"
         ]
@@ -702,18 +796,12 @@ def clear_all_monthly_assignments(
             detail="Bulk clearing is currently allowed only for January 2027."
         )
 
-    # Frozen date + time pairs.
-
     frozen_slots = load_frozen_slots(db, monthly_form_id)
-
-    # Load all Mass slots.
 
     mass_slot_map = {
         slot.id: slot
         for slot in db.query(MassSlot).all()
     }
-
-    # Load manual-only Mass slot IDs.
 
     manual_only_slot_ids = {
         slot.id
@@ -733,46 +821,34 @@ def clear_all_monthly_assignments(
 
         for assignment in assignments:
 
-            mass_slot = mass_slot_map.get(
-                assignment.mass_slot_id
-            )
+            mass_slot = mass_slot_map.get(assignment.mass_slot_id)
 
             # Preserve positions in a frozen date + time.
-
             if is_position_frozen(assignment, mass_slot, frozen_slots):
                 frozen_count += 1
                 continue
 
             # Preserve legacy Sunday frozen rows.
             # The generation route migrates these to SundaySlotNote.
-
-            frozen_sunday_slot = (
+            if (
                 mass_slot is not None
-                and is_frozen_sunday_slot(
-                    assignment,
-                    mass_slot
-                )
-            )
-
-            if frozen_sunday_slot:
+                and is_frozen_sunday_slot(assignment, mass_slot)
+            ):
                 frozen_count += 1
                 continue
 
             # Preserve manually entered special labels.
-
             if assignment.special_text:
                 special_text_count += 1
                 continue
 
             # Clear ordinary lector assignments.
             # Keep manual-only Mass positions protected.
-
             if assignment.lector_id is not None:
                 cleared_count += 1
 
             assignment.lector_id = None
             assignment.is_manual = False
-
             assignment.is_protected = (
                 assignment.mass_slot_id in manual_only_slot_ids
             )
@@ -800,17 +876,39 @@ def clear_all_monthly_assignments(
 @router.post("/auto-assign/{monthly_form_id}")
 def auto_assign_lectors(
     monthly_form_id: int,
+    allow_unavailable: bool = False,
     db: Session = Depends(get_db)
 ):
+    """
+    Fills every open, unfrozen position.
 
-    monthly_form = ensure_monthly_form_exists(
-        db,
-        monthly_form_id
-    )
+    There is NO maximum per lector. Fairness comes from always
+    picking the lector with the fewest assignments, then rebalancing.
 
-    mass_slots = db.query(MassSlot).order_by(
-        MassSlot.mass_time
-    ).all()
+    Positions are filled in passes. Each pass sweeps the whole month
+    before the next one relaxes another rule:
+
+    1. preferences_met         - all preferences met
+    2. ignore_responsibility
+    3. ignore_day_and_time
+    4. include_non_submitters
+    5. include_unavailable     - only with ?allow_unavailable=true
+
+    Then:
+    - Swap repair frees a lector for any position still empty.
+    - Rebalancing moves assignments from the busiest lectors to the
+      least busy ones (never making preferences worse) until counts
+      are as even as possible.
+
+    Never broken: one Mass per day, one full rest day between
+    serving days. Frozen slots, Sunday 7:30 / 9:45, manual-only
+    Masses, protected, manual and already-filled positions are
+    never touched.
+    """
+
+    monthly_form = ensure_monthly_form_exists(db, monthly_form_id)
+
+    mass_slots = db.query(MassSlot).order_by(MassSlot.mass_time).all()
 
     if not mass_slots:
         raise HTTPException(
@@ -818,148 +916,133 @@ def auto_assign_lectors(
             detail="No Mass slots configured."
         )
 
-    mass_slot_map = {
-        slot.id: slot
-        for slot in mass_slots
-    }
-
-    # Frozen date + time pairs. Only the frozen Mass time is skipped;
-    # other Masses on the same date are still auto-assigned.
+    mass_slot_map = {slot.id: slot for slot in mass_slots}
 
     frozen_slots = load_frozen_slots(db, monthly_form_id)
 
-    # Load only active lectors.
-
     active_lectors = db.query(Lector).filter(
         Lector.is_active.is_(True)
-    ).order_by(
-        Lector.id
-    ).all()
+    ).order_by(Lector.id).all()
 
-    # Load monthly availability submissions.
+    if not active_lectors:
+        raise HTTPException(
+            status_code=400,
+            detail="No active lectors."
+        )
 
     submissions = db.query(AvailabilitySubmission).filter(
         AvailabilitySubmission.monthly_form_id == monthly_form_id
     ).all()
 
-    submission_map = {
-        submission.lector_id: submission
-        for submission in submissions
-    }
+    submission_map = {s.lector_id: s for s in submissions}
+    lector_by_id = {lector.id: lector for lector in active_lectors}
 
-    # Only active lectors who submitted availability
-    # for this particular month can be automatically assigned.
-
-    eligible_pool = [
-        lector
-        for lector in active_lectors
+    submitters = [
+        lector for lector in active_lectors
         if lector.id in submission_map
     ]
 
-    if not eligible_pool:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "No active lectors have submitted availability "
-                "for this month."
-            )
-        )
-
-    lector_ids = [
-        lector.id for lector in eligible_pool
+    non_submitters = [
+        lector for lector in active_lectors
+        if lector.id not in submission_map
     ]
 
-    # Initialise workload counts.
+    availability_cache = load_availability_cache(db, submissions)
 
-    assignment_counts = {
-        lector_id: 0
-        for lector_id in lector_ids
-    }
+    # Workload counters (all active lectors).
+
+    assignment_counts = {lector.id: 0 for lector in active_lectors}
 
     responsibility_counts = {
-        lector_id: {
-            "Angelus": 0,
-            "Reading": 0,
-            "POF": 0
-        }
-        for lector_id in lector_ids
+        lector.id: {"Angelus": 0, "Reading": 0, "POF": 0}
+        for lector in active_lectors
     }
 
-    # Responsibility ordering.
-
-    responsibility_order = {
-        "Angelus": 1,
-        "Reading": 2,
-        "POF": 3
-    }
-
-    # Each responsibility gets its own rotating tie-break.
-
-    rotation_cursor = {
-        "Angelus": 0,
-        "Reading": 0,
-        "POF": 0
-    }
+    responsibility_order = {"Angelus": 1, "Reading": 2, "POF": 3}
+    rotation_cursor = {"Angelus": 0, "Reading": 0, "POF": 0}
 
     lector_positions = {
         lector.id: index
-        for index, lector in enumerate(eligible_pool)
+        for index, lector in enumerate(active_lectors)
     }
 
-    pool_size = len(eligible_pool)
+    pool_size = len(active_lectors)
 
-    assigned_count = 0
+    passes = list(FILL_PASSES)
+
+    if allow_unavailable:
+        passes.append(UNAVAILABLE_PASS)
+
     protected_count = 0
     frozen_date_skipped_count = 0
     sunday_frozen_skipped_count = 0
     already_filled_count = 0
-    unfilled_count = 0
+    swap_count = 0
+
+    placed_ids = set()  # positions filled by THIS run (movable by repair)
+    filled_in_pass = defaultdict(int)
 
     try:
 
-        # Migrate old Sunday positions before workload counts
-        # and automatic assignment processing.
+        # Migrate old Sunday positions before counting.
         migration_result = migrate_frozen_sunday_assignments(
             db,
             monthly_form_id
         )
 
-        # Count existing assignments, including manual and
-        # protected assignments and assignments in frozen slots.
+        days_in_month = calendar.monthrange(
+            monthly_form.year,
+            monthly_form.month
+        )[1]
 
-        existing_filled_assignments = db.query(Assignment).filter(
-            Assignment.monthly_form_id == monthly_form_id,
-            Assignment.lector_id.isnot(None)
+        month_start = date(monthly_form.year, monthly_form.month, 1)
+        month_end = date(monthly_form.year, monthly_form.month, days_in_month)
+
+        # Every lector's serving dates, including the last day of the
+        # previous month and the first day of the next month, so the
+        # rest-day rule works across month boundaries.
+
+        schedule = defaultdict(dict)
+
+        nearby_assignments = db.query(Assignment).filter(
+            Assignment.lector_id.isnot(None),
+            Assignment.assignment_date >= month_start - timedelta(days=1),
+            Assignment.assignment_date <= month_end + timedelta(days=1)
         ).all()
 
-        for item in existing_filled_assignments:
+        for item in nearby_assignments:
 
-            lector_id = item.lector_id
+            schedule[item.lector_id][item.id] = item.assignment_date
 
-            if lector_id not in assignment_counts:
-                continue
-
-            # Defensive check: do not count a legacy special Sunday slot.
-            item_mass_slot = mass_slot_map.get(item.mass_slot_id)
-
+            # Workload counts are for this month only.
             if (
-                item_mass_slot is not None
-                and is_frozen_sunday_slot(item, item_mass_slot)
+                item.monthly_form_id != monthly_form_id
+                or item.lector_id not in assignment_counts
             ):
                 continue
 
-            assignment_counts[lector_id] += 1
+            item_slot = mass_slot_map.get(item.mass_slot_id)
 
-            if item.responsibility in responsibility_counts[lector_id]:
-                responsibility_counts[lector_id][item.responsibility] += 1
+            if (
+                item_slot is not None
+                and is_frozen_sunday_slot(item, item_slot)
+            ):
+                continue
 
-        # Load all assignment positions after migration.
+            assignment_counts[item.lector_id] += 1
 
-        assignments = db.query(Assignment).filter(
-            Assignment.monthly_form_id == monthly_form_id
-        ).all()
+            if item.responsibility in responsibility_counts[item.lector_id]:
+                responsibility_counts[item.lector_id][item.responsibility] += 1
 
-        # Sort positions chronologically.
+        # Load positions and sort chronologically.
+
+        assignments = [
+            assignment
+            for assignment in db.query(Assignment).filter(
+                Assignment.monthly_form_id == monthly_form_id
+            ).all()
+            if assignment.mass_slot_id in mass_slot_map
+        ]
 
         assignments.sort(
             key=lambda item: (
@@ -970,141 +1053,339 @@ def auto_assign_lectors(
             )
         )
 
-        # Assign positions chronologically.
+        # Collect the open, fillable positions.
+
+        open_positions = []
 
         for assignment in assignments:
 
-            mass_slot = mass_slot_map.get(
-                assignment.mass_slot_id
-            )
-
-            if not mass_slot:
-                continue
-
-            # Skip ONLY the frozen date + time.
+            mass_slot = mass_slot_map[assignment.mass_slot_id]
 
             if is_position_frozen(assignment, mass_slot, frozen_slots):
                 frozen_date_skipped_count += 1
-                continue
 
-            # Defensive skip for legacy Sunday special positions.
-
-            if is_frozen_sunday_slot(assignment, mass_slot):
+            elif is_frozen_sunday_slot(assignment, mass_slot):
                 sunday_frozen_skipped_count += 1
-                continue
 
-            # Manual-only Masses must be handled manually.
-
-            if mass_slot.is_manual_only:
+            elif (
+                mass_slot.is_manual_only
+                or assignment.is_protected
+                or assignment.is_manual
+            ):
                 protected_count += 1
-                continue
 
-            # Never change protected or manual positions.
-
-            if assignment.is_protected or assignment.is_manual:
-                protected_count += 1
-                continue
-
-            # Never replace an existing lector or special text.
-
-            if (
+            elif (
                 assignment.lector_id is not None
                 or assignment.special_text is not None
             ):
                 already_filled_count += 1
-                continue
 
-            eligible_lectors = []
+            else:
+                open_positions.append(assignment)
 
-            # Check each monthly eligible lector.
+        position_by_id = {
+            assignment.id: assignment
+            for assignment in open_positions
+        }
 
-            for lector in eligible_pool:
+        # Even-share reference (informational only, NOT a limit):
+        # every position this month divided by the submitting lectors.
 
-                # Monthly cap.
+        share_pool = submitters or active_lectors
 
-                if (
-                    assignment_counts[lector.id]
-                    >= MAX_ASSIGNMENTS_PER_MONTH
-                ):
+        total_positions = len(open_positions) + sum(
+            assignment_counts[lector.id] for lector in active_lectors
+        )
+
+        fair_share = max(1, math.ceil(total_positions / len(share_pool)))
+
+        # ---------- helpers ----------
+
+        def candidates_for(assignment, fill_pass, exclude=()):
+            """Lectors passing this pass's soft rules, best candidate first."""
+
+            _, ignored, include_non = fill_pass
+
+            pool = (
+                submitters + non_submitters
+                if include_non
+                else submitters
+            )
+
+            mass_slot = mass_slot_map[assignment.mass_slot_id]
+            result = []
+
+            for lector in pool:
+
+                if lector.id in exclude:
                     continue
 
-                submission = submission_map[lector.id]
+                submission = submission_map.get(lector.id)
 
-                # Availability preferences.
+                if submission is not None:
 
-                if not lector_meets_availability(
-                    db,
-                    submission,
-                    assignment,
-                    mass_slot
-                ):
-                    continue
+                    broken = broken_availability_rules(
+                        submission,
+                        assignment,
+                        mass_slot,
+                        availability_cache
+                    )
 
-                # Enforce one Mass per day and one full rest day.
+                    if broken - ignored:
+                        continue
 
-                conflict = find_lector_assignment_conflict(
-                    db,
-                    lector.id,
-                    assignment
-                )
+                result.append(lector)
 
-                if conflict:
-                    continue
-
-                eligible_lectors.append(lector)
-
-            if not eligible_lectors:
-                unfilled_count += 1
-                continue
+            responsibility = assignment.responsibility
+            cursor = rotation_cursor.get(responsibility, 0)
 
             # Fair workload selection:
             # 1. Fewest total assignments.
             # 2. Fewest assignments of this responsibility.
             # 3. Rotating tie-break.
-
-            responsibility = assignment.responsibility
-
-            cursor = rotation_cursor.get(
-                responsibility,
-                0
-            )
-
-            eligible_lectors.sort(
+            result.sort(
                 key=lambda lector: (
                     assignment_counts[lector.id],
-                    responsibility_counts[lector.id].get(
-                        responsibility,
-                        0
-                    ),
-                    (
-                        lector_positions[lector.id] - cursor
-                    ) % pool_size
+                    responsibility_counts[lector.id].get(responsibility, 0),
+                    (lector_positions[lector.id] - cursor) % pool_size
                 )
             )
 
-            selected_lector = eligible_lectors[0]
+            return result
 
-            # Save assignment.
+        def preference_cost(lector_id, assignment) -> int:
+            """How many preferences this lector would break (non-submitter = 1)."""
 
-            assignment.lector_id = selected_lector.id
+            submission = submission_map.get(lector_id)
+
+            if submission is None:
+                return 1
+
+            return len(
+                broken_availability_rules(
+                    submission,
+                    assignment,
+                    mass_slot_map[assignment.mass_slot_id],
+                    availability_cache
+                )
+            )
+
+        def place(assignment, lector):
+            assignment.lector_id = lector.id
             assignment.is_manual = False
             assignment.is_protected = False
 
-            # Flush so subsequent conflict checks see this assignment.
+            schedule[lector.id][assignment.id] = assignment.assignment_date
 
-            db.flush()
+            assignment_counts[lector.id] += 1
 
-            assignment_counts[selected_lector.id] += 1
+            responsibility_counts[lector.id][assignment.responsibility] = (
+                responsibility_counts[lector.id].get(
+                    assignment.responsibility, 0
+                ) + 1
+            )
 
-            responsibility_counts[
-                selected_lector.id
-            ][responsibility] += 1
-
-            rotation_cursor[responsibility] = (
-                lector_positions[selected_lector.id] + 1
+            rotation_cursor[assignment.responsibility] = (
+                lector_positions[lector.id] + 1
             ) % pool_size
 
-            assigned_count += 1
+            placed_ids.add(assignment.id)
+
+        def unplace(assignment):
+            lector_id = assignment.lector_id
+
+            schedule[lector_id].pop(assignment.id, None)
+
+            assignment_counts[lector_id] -= 1
+            responsibility_counts[lector_id][assignment.responsibility] -= 1
+
+            assignment.lector_id = None
+            placed_ids.discard(assignment.id)
+
+        # ---------- fill passes ----------
+
+        for fill_pass in passes:
+
+            for assignment in open_positions:
+
+                if assignment.lector_id is not None:
+                    continue
+
+                for lector in candidates_for(assignment, fill_pass):
+
+                    if not conflicting_ids(
+                        schedule,
+                        lector.id,
+                        assignment.assignment_date
+                    ):
+                        place(assignment, lector)
+                        filled_in_pass[fill_pass[0]] += 1
+                        break
+
+        # ---------- swap repair ----------
+        # For a still-empty position, find a lector blocked by exactly
+        # one assignment made in this run, give that assignment to
+        # someone else, and use the freed lector here.
+
+        most_relaxed = passes[-1]
+
+        for assignment in open_positions:
+
+            if assignment.lector_id is not None:
+                continue
+
+            for lector in candidates_for(assignment, most_relaxed):
+
+                blocking = conflicting_ids(
+                    schedule,
+                    lector.id,
+                    assignment.assignment_date
+                )
+
+                if len(blocking) != 1 or blocking[0] not in placed_ids:
+                    continue
+
+                blocked = position_by_id[blocking[0]]
+
+                replacement = next(
+                    (
+                        candidate
+                        for candidate in candidates_for(
+                            blocked,
+                            most_relaxed,
+                            exclude={lector.id}
+                        )
+                        if not conflicting_ids(
+                            schedule,
+                            candidate.id,
+                            blocked.assignment_date
+                        )
+                    ),
+                    None
+                )
+
+                if replacement is None:
+                    continue
+
+                unplace(blocked)
+                place(blocked, replacement)
+                place(assignment, lector)
+
+                swap_count += 1
+                break
+
+        # ---------- rebalance for fairness ----------
+        # Move an assignment from a busier lector to a lector with at
+        # least 2 fewer assignments, as long as the move does not break
+        # MORE preferences than the current owner already does and the
+        # hard rules hold. Every move lowers the spread, so this ends.
+
+        rebalance_pass = (
+            "rebalance",
+            SOFT_RULES | ({"unavailable"} if allow_unavailable else set()),
+            True,
+        )
+
+        rebalance_moves = 0
+
+        for _ in range(500):
+
+            moved = False
+
+            movable = sorted(
+                (position_by_id[i] for i in placed_ids),
+                key=lambda a: -assignment_counts[a.lector_id]
+            )
+
+            for assignment in movable:
+
+                owner_id = assignment.lector_id
+                owner_cost = preference_cost(owner_id, assignment)
+
+                for candidate in candidates_for(
+                    assignment,
+                    rebalance_pass,
+                    exclude={owner_id}
+                ):
+                    # Candidates are sorted by fewest assignments.
+                    if (
+                        assignment_counts[candidate.id]
+                        >= assignment_counts[owner_id] - 1
+                    ):
+                        break
+
+                    if preference_cost(candidate.id, assignment) > owner_cost:
+                        continue
+
+                    if conflicting_ids(
+                        schedule,
+                        candidate.id,
+                        assignment.assignment_date
+                    ):
+                        continue
+
+                    unplace(assignment)
+                    place(assignment, candidate)
+                    rebalance_moves += 1
+                    moved = True
+                    break
+
+            if not moved:
+                break
+
+        # ---------- report ----------
+
+        relaxed_assignments = []
+
+        for assignment in open_positions:
+
+            if assignment.id not in placed_ids:
+                continue
+
+            mass_slot = mass_slot_map[assignment.mass_slot_id]
+            submission = submission_map.get(assignment.lector_id)
+
+            if submission is None:
+                notes = ["Did not submit availability this month"]
+            else:
+                notes = [
+                    RULE_DESCRIPTIONS[rule]
+                    for rule in sorted(
+                        broken_availability_rules(
+                            submission,
+                            assignment,
+                            mass_slot,
+                            availability_cache
+                        )
+                    )
+                ]
+
+            if notes:
+                lector = lector_by_id[assignment.lector_id]
+
+                relaxed_assignments.append({
+                    "assignment_id": assignment.id,
+                    "date": assignment.assignment_date.isoformat(),
+                    "mass_time": format_mass_time(mass_slot),
+                    "responsibility": assignment.responsibility,
+                    "lector_id": lector.id,
+                    "lector_name": f"{lector.first_name} {lector.last_name}",
+                    "preferences_not_met": notes
+                })
+
+        unfilled_positions = [
+            {
+                "assignment_id": assignment.id,
+                "date": assignment.assignment_date.isoformat(),
+                "mass_time": format_mass_time(
+                    mass_slot_map[assignment.mass_slot_id]
+                ),
+                "responsibility": assignment.responsibility,
+                "position_number": assignment.position_number
+            }
+            for assignment in open_positions
+            if assignment.lector_id is None
+        ]
 
         db.commit()
 
@@ -1112,28 +1393,47 @@ def auto_assign_lectors(
         db.rollback()
         raise
 
-    # Return lector distribution.
-
-    distribution = {}
-
-    for lector in eligible_pool:
-
-        distribution[lector.id] = {
-            "lector_name": (
-                f"{lector.first_name} {lector.last_name}"
-            ),
+    distribution = {
+        lector.id: {
+            "lector_name": f"{lector.first_name} {lector.last_name}",
+            "submitted_availability": lector.id in submission_map,
             "total_assignments": assignment_counts[lector.id],
+            "above_even_share": assignment_counts[lector.id] > fair_share,
             "Angelus": responsibility_counts[lector.id]["Angelus"],
             "Reading": responsibility_counts[lector.id]["Reading"],
             "POF": responsibility_counts[lector.id]["POF"]
         }
+        for lector in active_lectors
+        if lector.id in submission_map or assignment_counts[lector.id] > 0
+    }
+
+    all_counts = [
+        assignment_counts[lector.id]
+        for lector in active_lectors
+        if lector.id in submission_map or assignment_counts[lector.id] > 0
+    ]
+
+    if unfilled_positions:
+        message = (
+            f"{len(unfilled_positions)} positions could not be filled "
+            "without breaking the one-Mass-per-day / rest-day rules."
+        )
+    else:
+        message = "All open positions filled."
 
     return {
-        "message": "Automatic assignments completed.",
+        "message": message,
         "monthly_form_id": monthly_form_id,
-        "eligible_lectors": len(eligible_pool),
-        "max_assignments_per_lector": MAX_ASSIGNMENTS_PER_MONTH,
-        "assignments_created": assigned_count,
+        "active_lectors": pool_size,
+        "lectors_with_availability": len(submitters),
+        "even_share_reference": fair_share,
+        "fewest_assignments": min(all_counts, default=0),
+        "most_assignments": max(all_counts, default=0),
+        "allow_unavailable": allow_unavailable,
+        "assignments_created": len(placed_ids),
+        "filled_per_pass": dict(filled_in_pass),
+        "repair_swaps": swap_count,
+        "rebalance_moves": rebalance_moves,
         "frozen_date_positions_skipped": frozen_date_skipped_count,
         "sunday_frozen_slots_skipped": sunday_frozen_skipped_count,
         "frozen_positions_skipped": (
@@ -1141,10 +1441,10 @@ def auto_assign_lectors(
         ),
         "protected_positions_skipped": protected_count,
         "already_filled_positions_skipped": already_filled_count,
-        "positions_left_unfilled": unfilled_count,
-        "legacy_positions_deleted": migration_result[
-            "deleted_positions"
-        ],
+        "positions_left_unfilled": len(unfilled_positions),
+        "unfilled_positions": unfilled_positions,
+        "assignments_with_relaxed_preferences": relaxed_assignments,
+        "legacy_positions_deleted": migration_result["deleted_positions"],
         "special_text_entries_transferred": migration_result[
             "special_text_entries_transferred"
         ],
@@ -1162,10 +1462,7 @@ def get_assignments(
     db: Session = Depends(get_db)
 ):
 
-    ensure_monthly_form_exists(
-        db,
-        monthly_form_id
-    )
+    ensure_monthly_form_exists(db, monthly_form_id)
 
     results = db.query(
         Assignment,
@@ -1191,10 +1488,7 @@ def get_assignments(
             "id": assignment.id,
             "assignment_date": assignment.assignment_date,
             "mass_slot_id": assignment.mass_slot_id,
-            "mass_time": (
-                mass_slot.mass_time.strftime("%I:%M %p").lstrip("0")
-                if mass_slot.mass_time else None
-            ),
+            "mass_time": format_mass_time(mass_slot),
             "mass_type": mass_slot.mass_type,
             "responsibility": assignment.responsibility,
             "position_number": assignment.position_number,
@@ -1236,10 +1530,7 @@ def manually_assign_lector(
             detail="Assignment position not found."
         )
 
-    ensure_monthly_form_exists(
-        db,
-        assignment.monthly_form_id
-    )
+    ensure_monthly_form_exists(db, assignment.monthly_form_id)
 
     # Special Sunday Masses cannot have lector assignments.
 
@@ -1269,24 +1560,17 @@ def manually_assign_lector(
 
     # Hard rules cannot be overridden.
 
-    conflict = find_lector_assignment_conflict(
-        db,
-        lector.id,
-        assignment
-    )
+    conflict = find_lector_assignment_conflict(db, lector.id, assignment)
 
     if conflict:
 
         if conflict.assignment_date == assignment.assignment_date:
-
             message = (
                 "This lector is already assigned to another "
                 "Mass on this date. A lector can serve at only "
                 "one Mass per day."
             )
-
         else:
-
             message = (
                 "This lector has an assignment on an adjacent "
                 "calendar day. At least one full calendar day "
@@ -1314,13 +1598,11 @@ def manually_assign_lector(
     ).first()
 
     if not submission:
-
         warnings.append(
             "This lector has not submitted availability for this month."
         )
 
     elif mass_slot:
-
         warnings = get_availability_warnings(
             db,
             submission,
@@ -1329,7 +1611,6 @@ def manually_assign_lector(
         )
 
     if warnings and not assignment_data.override_availability:
-
         raise HTTPException(
             status_code=409,
             detail={
@@ -1389,13 +1670,9 @@ def clear_manual_assignment(
             detail="Assignment position not found."
         )
 
-    ensure_monthly_form_exists(
-        db,
-        assignment.monthly_form_id
-    )
+    ensure_monthly_form_exists(db, assignment.monthly_form_id)
 
     try:
-
         db.delete(assignment)
         db.commit()
 
@@ -1431,10 +1708,7 @@ def update_special_text(
             detail="Assignment position not found."
         )
 
-    ensure_monthly_form_exists(
-        db,
-        assignment.monthly_form_id
-    )
+    ensure_monthly_form_exists(db, assignment.monthly_form_id)
 
     mass_slot = db.query(MassSlot).filter(
         MassSlot.id == assignment.mass_slot_id
@@ -1457,17 +1731,13 @@ def update_special_text(
             )
         )
 
-    # Trim whitespace.
-    # Empty text means clear this position.
+    # Trim whitespace. Empty text means clear this position.
 
     special_text = (
         data.special_text.strip()
         if data.special_text
         else None
-    )
-
-    if special_text == "":
-        special_text = None
+    ) or None
 
     if special_text and len(special_text) > 100:
         raise HTTPException(
@@ -1481,12 +1751,9 @@ def update_special_text(
 
         assignment.special_text = special_text
         assignment.lector_id = None
-
         assignment.is_manual = special_text is not None
 
-        # Protect:
-        # - Positions with special text.
-        # - Manual-only Mass slots.
+        # Protect positions with special text and manual-only Mass slots.
 
         assignment.is_protected = (
             special_text is not None

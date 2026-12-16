@@ -6,6 +6,7 @@ from datetime import time
 
 from app.database import get_db
 from app.models import MassSlot
+from app.routers.auth import get_current_admin
 
 
 router = APIRouter(
@@ -23,7 +24,8 @@ class MassSlotCreate(BaseModel):
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_mass_slot(
     slot_data: MassSlotCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin = Depends(get_current_admin)
 ):
 
     if slot_data.mass_type not in ["Weekday", "Saturday", "Sunday"]:

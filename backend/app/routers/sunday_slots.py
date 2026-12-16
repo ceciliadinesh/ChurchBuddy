@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import MonthlyForm, MassSlot, SundaySlotNote
+from app.routers.auth import get_current_admin
 
 
 router = APIRouter(
@@ -146,7 +147,8 @@ def get_sunday_slots(
 def save_sunday_slot_note(
     monthly_form_id: int,
     data: SundaySlotNoteUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin = Depends(get_current_admin)
 ):
     validate_sunday_slot(
         db,

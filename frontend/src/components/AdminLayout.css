@@ -1,65 +1,109 @@
 
-/* =========================================
-   CHERRY BLOSSOM ADMIN THEME 🌸
-========================================= */
-
-:root {
-  --sakura-primary: #e88ba9;
-  --sakura-secondary: #f6b8ca;
-  --sakura-light: #fff0f5;
-  --sakura-pale: #fff8fa;
-  --sakura-dark: #744356;
-  --sakura-text: #533b48;
-  --sakura-muted: #a58b99;
-  --sakura-border: rgba(232, 139, 169, 0.17);
-  --sakura-shadow: 0 12px 40px rgba(173, 105, 132, 0.09);
-}
-
-/* Main shell */
+/* =========================================================
+   CHURCHBUDDY — ADMIN LAYOUT
+   Ivory • Rose • Lavender • Soft Glass
+   Uses global design tokens from index.css
+========================================================= */
 
 .admin-shell {
-  min-height: 100vh;
-  display: flex;
+  --admin-surface: rgba(255, 255, 255, 0.88);
+  --admin-surface-soft: #fffafb;
+  --admin-rose-light: #f8edf1;
+  --admin-lavender-light: #f0edf8;
+  --admin-shadow: 0 12px 35px rgba(91, 66, 78, 0.07);
+  --admin-shadow-hover: 0 18px 45px rgba(91, 66, 78, 0.11);
+
   position: relative;
-  overflow: hidden;
+  display: flex;
   isolation: isolate;
-  color: var(--sakura-text);
-  background: white;
+  min-height: 100vh;
+  overflow-x: clip;
+  color: var(--cb-heading);
+
+  background:
+    radial-gradient(
+      ellipse 55% 35% at 4% 0%,
+      rgba(243, 215, 224, 0.32),
+      transparent 75%
+    ),
+    radial-gradient(
+      ellipse 45% 35% at 96% 5%,
+      rgba(226, 222, 244, 0.30),
+      transparent 75%
+    ),
+    var(--cb-bg);
 }
 
-/* Main content */
+/* =========================================================
+   MAIN CONTENT LAYOUT
+========================================================= */
 
 .admin-main {
-  min-width: 0;
-  flex: 1;
-  min-height: 100vh;
   position: relative;
   z-index: 1;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100vh;
 }
 
-/* =========================================
-   TOPBAR
-========================================= */
+.admin-content {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 26px 30px 20px;
+}
+
+.content-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+
+  animation: adminContentReveal 0.6s
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* =========================================================
+   TOP NAVIGATION
+========================================================= */
 
 .admin-topbar {
-  height: 88px;
-  margin: 18px 24px 0;
-  padding: 0 30px;
+  position: sticky;
+  top: 12px;
+  z-index: 30;
 
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 20px;
 
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  min-height: 80px;
+  margin: 12px 24px 0;
+  padding: 12px 25px;
 
   border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 22px;
+  border-radius: 21px;
 
-  box-shadow: var(--sakura-shadow);
-  position: relative;
-  z-index: 5;
+  background: rgba(255, 255, 255, 0.82);
+
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+
+  box-shadow:
+    0 7px 28px rgba(90, 65, 75, 0.055),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  transition:
+    background 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.admin-topbar:hover {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: var(--admin-shadow);
 }
 
 .topbar-left,
@@ -69,123 +113,150 @@
 }
 
 .topbar-left {
+  min-width: 0;
+  gap: 15px;
+}
+
+.topbar-right {
+  flex-shrink: 0;
   gap: 16px;
 }
 
+/* Mobile menu button */
+
+.mobile-menu-button {
+  display: none;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+
+  border: 1px solid #f0dfe6;
+  border-radius: 13px;
+
+  background: #fff7fa;
+  color: var(--cb-accent);
+
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.mobile-menu-button:hover {
+  border-color: var(--cb-accent);
+  background: var(--cb-accent);
+  color: white;
+  transform: translateY(-1px);
+}
+
+/* Welcome area */
+
 .welcome-icon {
+  display: grid;
   width: 46px;
   height: 46px;
-  border-radius: 15px;
-
-  display: grid;
+  flex-shrink: 0;
   place-items: center;
 
-  color: #d66e94;
-  background: linear-gradient(135deg, #ffe2eb, #fff1f5);
-  box-shadow: 0 5px 15px rgba(220, 133, 164, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 15px;
+
+  background: linear-gradient(
+    135deg,
+    #f8e6ed,
+    #f0eafa
+  );
+
+  color: var(--cb-accent);
+  box-shadow: 0 5px 16px rgba(145, 106, 121, 0.09);
+}
+
+.welcome-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .topbar-welcome {
   margin: 0;
-  font-size: 17px;
+  color: #624b56;
+  font-size: 15px;
   font-weight: 700;
-  color: #624252;
-  letter-spacing: -0.4px;
+  letter-spacing: -0.3px;
 }
 
 .topbar-welcome span {
-  color: #dc789c;
+  color: var(--cb-accent-soft);
 }
 
 .topbar-subtitle {
-  margin: 5px 0 0;
-  color: #a58b99;
-  font-size: 12px;
-  font-weight: 500;
+  margin: 0;
+  color: var(--cb-muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
 }
 
-/* Right side */
-
-.topbar-right {
-  gap: 17px;
-}
-
-.topbar-icon-button {
-  width: 42px;
-  height: 42px;
-  border: 1px solid #f7e6ec;
-  background: #fffafd;
-  color: #a96d86;
-  border-radius: 14px;
-
-  display: grid;
-  place-items: center;
-
-  cursor: pointer;
-  transition: all 0.25s ease;
-  position: relative;
-}
-
-.topbar-icon-button:hover {
-  color: white;
-  background: #e88ba9;
-  border-color: #e88ba9;
-  transform: translateY(-3px);
-  box-shadow: 0 8px 18px rgba(232, 139, 169, 0.25);
-}
-
-.notification-dot {
-  position: absolute;
-  top: 9px;
-  right: 10px;
-  height: 7px;
-  width: 7px;
-  background: #e56b92;
-  border-radius: 50%;
-  border: 1.5px solid white;
-}
-
-.topbar-divider {
-  height: 36px;
-  width: 1px;
-  background: #f3e1e8;
-}
+/* =========================================================
+   ADMIN PROFILE
+========================================================= */
 
 .admin-profile {
   display: flex;
   align-items: center;
   gap: 11px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
+  padding: 7px 12px 7px 7px;
+
+  border: 1px solid var(--cb-border);
+  border-radius: 15px;
+
+  background: rgba(250, 245, 247, 0.8);
+
+  transition:
+    background 0.22s ease,
+    border-color 0.22s ease;
+}
+
+.admin-profile:hover {
+  border-color: #e5cbd4;
+  background: #fff8fa;
 }
 
 .admin-avatar {
   position: relative;
-  width: 43px;
-  height: 43px;
-  border-radius: 15px;
-
   display: grid;
+  width: 41px;
+  height: 41px;
+  flex-shrink: 0;
   place-items: center;
 
+  border-radius: 13px;
+
+  background: linear-gradient(
+    135deg,
+    var(--cb-accent-soft),
+    var(--cb-accent)
+  );
+
   color: white;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
 
-  background: linear-gradient(135deg, #ed9ab5, #c76c91);
-  box-shadow: 0 5px 15px rgba(202, 109, 145, 0.25);
+  box-shadow: 0 4px 12px rgba(145, 106, 121, 0.17);
 }
 
 .avatar-status {
   position: absolute;
   right: -2px;
   bottom: -2px;
+
   width: 11px;
   height: 11px;
+
+  border: 2px solid white;
   border-radius: 50%;
   background: #8bc9a5;
-  border: 2px solid white;
 }
 
 .profile-info {
@@ -196,121 +267,128 @@
 }
 
 .profile-name {
+  color: #654c59;
   font-size: 12px;
   font-weight: 700;
-  color: #69485a;
 }
 
 .profile-role {
-  font-size: 11px;
-  color: #ae8e9e;
+  color: var(--cb-muted);
+  font-size: 10px;
+  font-weight: 500;
 }
 
-.profile-chevron {
-  color: #ae8e9e;
-}
-
-/* =========================================
-   CONTENT
-========================================= */
-
-.admin-content {
-  position: relative;
-  min-height: calc(100vh - 106px);
-  padding: 28px 30px 15px;
-}
-
-.content-inner {
-  position: relative;
-  z-index: 1;
-  animation: contentReveal 0.65s ease both;
-}
+/* =========================================================
+   CONTENT DECORATION
+========================================================= */
 
 .content-decoration {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
-  margin: 4px auto 23px;
 
-  color: #c18ba1;
-  font-size: 11px;
+  margin: 5px auto 23px;
+
+  color: #ad8797;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.7px;
+  letter-spacing: 0.6px;
+  text-align: center;
 }
 
 .content-decoration svg {
-  color: #e99bb5;
+  flex-shrink: 0;
+  color: var(--cb-accent-soft);
+  stroke-width: 1.7;
 }
+
+/* =========================================================
+   FOOTER
+========================================================= */
 
 .admin-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 24px 5px 5px;
+  gap: 15px;
 
-  font-size: 11px;
-  color: #b49aa7;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 22px 5px 9px;
+
+  color: var(--cb-muted);
+  font-size: 10px;
+  font-weight: 400;
 }
 
-/* =========================================
-   FLOATING SAKURA PETALS 🌸
-========================================= */
+.admin-footer span {
+  line-height: 1.6;
+}
+
+/* =========================================================
+   SAKURA PETALS
+========================================================= */
 
 .sakura-layer {
   position: fixed;
+  z-index: 0;
   inset: 0;
+
   overflow: hidden;
   pointer-events: none;
-  z-index: 0;
 }
 
 .sakura-petal {
   position: absolute;
   top: -30px;
-  width: 13px;
-  height: 18px;
+
+  width: 11px;
+  height: 16px;
+
+  border-radius: 80% 10% 80% 10%;
 
   background: linear-gradient(
     135deg,
-    #ffd8e5,
-    #f3a9c0
+    rgba(255, 224, 234, 0.9),
+    rgba(220, 166, 187, 0.7)
   );
 
-  border-radius: 80% 10% 80% 10%;
-  opacity: 0.65;
+  opacity: 0.25;
+
+  filter: drop-shadow(
+    0 2px 4px rgba(219, 129, 161, 0.10)
+  );
 
   animation: sakuraFall linear infinite;
-  filter: drop-shadow(0 2px 3px rgba(219, 129, 161, 0.15));
 }
 
 .petal-1 {
   width: 10px;
-  height: 15px;
+  height: 14px;
 }
 
 .petal-2 {
-  width: 15px;
-  height: 20px;
-  opacity: 0.4;
+  width: 14px;
+  height: 19px;
+  opacity: 0.18;
 }
 
 .petal-3 {
   width: 9px;
   height: 13px;
-  background: #f8b6cb;
 }
 
 .petal-4 {
-  width: 17px;
-  height: 22px;
-  opacity: 0.35;
+  width: 15px;
+  height: 20px;
+  opacity: 0.16;
 }
 
 .petal-5 {
-  width: 12px;
-  height: 16px;
-  background: #ffe0e9;
+  width: 11px;
+  height: 15px;
 }
 
 .petal-6 {
@@ -318,36 +396,36 @@
   height: 12px;
 }
 
+/* =========================================================
+   ANIMATIONS
+========================================================= */
+
 @keyframes sakuraFall {
   0% {
     transform: translate3d(0, -5vh, 0) rotate(0deg);
   }
 
   25% {
-    transform: translate3d(35px, 25vh, 0) rotate(100deg);
+    transform: translate3d(25px, 25vh, 0) rotate(90deg);
   }
 
   50% {
-    transform: translate3d(-30px, 50vh, 0) rotate(200deg);
+    transform: translate3d(-20px, 50vh, 0) rotate(180deg);
   }
 
   75% {
-    transform: translate3d(35px, 75vh, 0) rotate(290deg);
+    transform: translate3d(25px, 75vh, 0) rotate(270deg);
   }
 
   100% {
-    transform: translate3d(-20px, 110vh, 0) rotate(420deg);
+    transform: translate3d(-15px, 110vh, 0) rotate(360deg);
   }
 }
 
-/* =========================================
-   ANIMATIONS
-========================================= */
-
-@keyframes contentReveal {
+@keyframes adminContentReveal {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(10px);
   }
 
   to {
@@ -356,93 +434,203 @@
   }
 }
 
-/* =========================================
-   MOBILE
-========================================= */
-
-.mobile-menu-button {
-  display: none;
-  width: 42px;
-  height: 42px;
-  border: 1px solid #f4dce5;
-  border-radius: 13px;
-  background: #fff4f8;
-  color: #bd6c8b;
-  cursor: pointer;
-}
+/* =========================================================
+   TABLET
+========================================================= */
 
 @media (max-width: 900px) {
   .admin-topbar {
-    margin: 12px 14px 0;
-    padding: 0 17px;
-  }
-
-  .admin-content {
-    padding: 24px 17px 15px;
+    min-height: 74px;
+    margin: 11px 15px 0;
+    padding: 10px 17px;
+    border-radius: 18px;
   }
 
   .mobile-menu-button {
-    display: grid;
-    place-items: center;
+    display: flex;
   }
 
   .welcome-icon {
     display: none;
   }
+
+  .admin-content {
+    padding: 22px 18px 16px;
+  }
+
+  .content-decoration {
+    margin-bottom: 19px;
+  }
 }
+
+/* =========================================================
+   MOBILE
+========================================================= */
 
 @media (max-width: 600px) {
   .admin-topbar {
-    height: 76px;
-    border-radius: 17px;
+    min-height: 67px;
+    margin: 9px 9px 0;
+    padding: 9px 11px;
+    border-radius: 16px;
+  }
+
+  .topbar-left {
+    gap: 9px;
+  }
+
+  .mobile-menu-button {
+    width: 37px;
+    height: 37px;
+    border-radius: 11px;
   }
 
   .topbar-welcome {
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .topbar-subtitle {
+    max-width: 180px;
     font-size: 10px;
   }
 
   .topbar-right {
-    gap: 8px;
+    gap: 6px;
   }
 
-  .search-button,
+  .admin-profile {
+    padding: 3px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .admin-profile:hover {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .admin-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+
   .profile-info,
   .profile-chevron,
   .topbar-divider {
     display: none;
   }
 
-  .topbar-icon-button {
-    width: 36px;
-    height: 36px;
-  }
-
-  .admin-avatar {
-    width: 38px;
-    height: 38px;
+  .admin-content {
+    padding: 18px 12px 12px;
   }
 
   .content-decoration {
+    gap: 6px;
+    margin: 5px auto 17px;
     font-size: 9px;
-    text-align: center;
+    letter-spacing: 0.25px;
+  }
+
+  .content-decoration svg {
+    width: 14px;
+    height: 14px;
   }
 
   .admin-footer {
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
+    padding: 18px 5px 8px;
     text-align: center;
+    font-size: 10px;
   }
 }
 
-/* Accessibility */
+/* =========================================================
+   SMALL MOBILE
+========================================================= */
+
+@media (max-width: 380px) {
+  .admin-topbar {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .topbar-welcome {
+    font-size: 12px;
+  }
+
+  .topbar-subtitle {
+    max-width: 145px;
+    font-size: 9px;
+  }
+
+  .admin-content {
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+}
+
+/* =========================================================
+   ACCESSIBILITY
+========================================================= */
 
 @media (prefers-reduced-motion: reduce) {
-  .sakura-petal,
-  .content-inner {
-    animation: none !important;
+  .sakura-petal {
+    display: none;
+    animation: none;
   }
+
+  .content-inner {
+    animation: none;
+  }
+
+  .admin-topbar,
+  .admin-profile,
+  .mobile-menu-button {
+    transition: none;
+  }
+}
+
+
+/* ChurchBuddy pastel admin background */
+.admin-shell {
+  background:
+    radial-gradient(ellipse at 15% 15%, rgba(255, 218, 231, 0.65), transparent 38%),
+    radial-gradient(ellipse at 85% 12%, rgba(225, 211, 247, 0.55), transparent 38%),
+    radial-gradient(ellipse at 75% 90%, rgba(255, 222, 235, 0.55), transparent 40%),
+    #FCF7F8;
+}
+
+.admin-main {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 247, 249, 0.92),
+      rgba(248, 243, 253, 0.88),
+      rgba(255, 250, 247, 0.94)
+    );
+}
+
+.admin-content {
+  background: transparent;
+}
+
+.content-inner {
+  background: transparent;
+}
+
+/* Soft decorative glow */
+.admin-main::before {
+  content: "";
+  position: fixed;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: rgba(242, 207, 226, 0.16);
+  filter: blur(80px);
+  top: 20%;
+  right: -150px;
+  pointer-events: none;
+  z-index: 0;
 }

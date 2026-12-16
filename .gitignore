@@ -38,3 +38,22 @@ backups/
 *.backup
 dist/
 **/node_modules
+
+# Local dependencies and generated metadata
+node_modules/
+**/node_modules/
+.DS_Store
+
+# Local secrets and notes
+youknow.txt
+
+# Backup and review copies
+ai-backend-pre-chatbot-*/
+churchbuddy-ai-review/
+*.pre-*
+*.before-*
+*_backup.py
+frontend/src/pages/MonthlyScheduling.txt
+
+# Debug backups
+*.debug-backup

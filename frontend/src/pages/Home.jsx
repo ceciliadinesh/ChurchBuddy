@@ -172,7 +172,7 @@ export default function Home() {
             )}
 
             {/* ===== HEADER ===== */}
-            <header className="sticky top-0 z-50 px-4 pt-4">
+            <header className="sticky top-0 z-50 px-3 pt-3 sm:px-4 sm:pt-4">
                 <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
                     <a href="/" className="flex shrink-0 items-center gap-3" aria-label="ChurchBuddy home">
                         <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white bg-white/85 p-1 shadow-[0_4px_18px_rgba(92,64,77,0.10)] backdrop-blur-xl">
@@ -214,17 +214,17 @@ export default function Home() {
             </header>
 
             {/* ===== HERO ===== */}
-            <section className="relative mx-auto grid max-w-7xl items-center gap-12 px-6 pb-24 pt-16 lg:grid-cols-2 lg:px-10 lg:pb-32 lg:pt-20">
+            <section className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 pb-16 pt-10 sm:gap-12 sm:px-6 sm:pb-24 sm:pt-16 lg:grid-cols-2 lg:px-10 lg:pb-32 lg:pt-20">
                 <div className="relative z-10">
                     <motion.div
                         {...word(0)}
-                        className="mb-8 inline-flex items-center gap-2.5 rounded-full border border-[#EADDE1] bg-white/80 px-4 py-2.5 shadow-sm backdrop-blur-xl"
+                        className="mb-6 inline-flex max-w-full items-center gap-2 rounded-full border border-[#EADDE1] bg-white/80 px-3 py-2 shadow-sm backdrop-blur-xl sm:mb-8 sm:gap-2.5 sm:px-4 sm:py-2.5"
                     >
                         <Cross size={14} className="text-[#A77989]" />
-                        <span className="text-[11px] font-semibold tracking-[0.13em] text-[#806A72]">A COMMUNITY UNITED IN FAITH</span>
+                        <span className="text-[10px] font-semibold tracking-[0.08em] text-[#806A72] sm:text-[11px] sm:tracking-[0.13em]">A COMMUNITY UNITED IN FAITH</span>
                     </motion.div>
 
-                    <h1 className="serif-heading max-w-2xl text-5xl font-semibold leading-[1.12] tracking-tight text-[#40383C] sm:text-6xl lg:text-[76px]">
+                    <h1 className="serif-heading max-w-2xl text-4xl font-semibold leading-[1.12] tracking-tight text-[#40383C] sm:text-6xl lg:text-[76px]">
                         <motion.span className="mr-[0.22em] inline-block" {...word(1)}>Serving</motion.span>
                         <motion.span className="inline-block" {...word(2)}>together,</motion.span>
                         <span className="mt-2 block text-[#B27E90]">
@@ -234,14 +234,14 @@ export default function Home() {
                         </span>
                     </h1>
 
-                    <motion.p {...word(6)} className="mt-8 max-w-lg text-base leading-8 text-[#82777A] sm:text-lg">
+                    <motion.p {...word(6)} className="mt-6 max-w-lg text-base leading-8 text-[#82777A] sm:mt-8 sm:text-lg">
                         Welcome to ChurchBuddy, a peaceful space to organise our lectors, coordinate Mass schedules and bring our church community together in service.
                     </motion.p>
 
                     <motion.div {...word(7)} className="mt-9 flex flex-wrap items-center gap-4">
                         <a
                             href="/admin/login"
-                            className="group relative inline-flex items-center gap-3 overflow-hidden rounded-full bg-[#916A79] px-8 py-4 text-sm font-semibold text-white shadow-[0_10px_25px_rgba(145,106,121,0.24)] transition duration-300 hover:-translate-y-1 hover:bg-[#795665] hover:shadow-[0_15px_30px_rgba(145,106,121,0.30)]"
+                            className="group relative inline-flex items-center gap-3 overflow-hidden rounded-full bg-[#916A79] px-6 py-3 text-sm font-semibold text-white sm:px-8 sm:py-4 shadow-[0_10px_25px_rgba(145,106,121,0.24)] transition duration-300 hover:-translate-y-1 hover:bg-[#795665] hover:shadow-[0_15px_30px_rgba(145,106,121,0.30)]"
                         >
                             <span className="absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-white/20 transition-all duration-700 group-hover:left-[130%]" />
                             Get Started
@@ -249,13 +249,13 @@ export default function Home() {
                         </a>
                         <a
                             href="#about"
-                            className="inline-flex items-center gap-2 rounded-full border border-[#E7D8DD] bg-white/80 px-8 py-4 text-sm font-semibold text-[#795D68] shadow-sm backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-[#C69AAA] hover:bg-white"
+                            className="inline-flex items-center gap-2 rounded-full border border-[#E7D8DD] bg-white/80 px-6 py-3 text-sm font-semibold text-[#795D68] sm:px-8 sm:py-4 shadow-sm backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-[#C69AAA] hover:bg-white"
                         >
                             Discover More
                         </a>
                     </motion.div>
 
-                    <motion.div {...word(8)} className="mt-12 flex items-center gap-4">
+                    <motion.div {...word(8)} className="mt-9 flex items-center gap-4 sm:mt-12">
                         <div className="flex -space-x-2">
                             {[Heart, Church, Flower2].map((Icon, i) => (
                                 <div key={i} className="flex h-10 w-10 items-center justify-center rounded-full border-[3px] border-white bg-white shadow-sm">
@@ -284,7 +284,7 @@ export default function Home() {
                     />
                     <div className="absolute left-1/2 top-1/2 h-[65%] w-[65%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#EEDCE5]/60 blur-[90px]" />
 
-                    <div className="relative h-[490px] sm:h-[540px]">
+                    <div className="relative h-[390px] sm:h-[460px] lg:h-[540px]">
                         <CardSwap
                             items={heroItems}
                             theme="light"
@@ -351,7 +351,7 @@ export default function Home() {
             </section>
 
             {/* ===== ABOUT: white with a soft centre glow, dots and rings ===== */}
-            <section id="about" className="relative scroll-mt-24 overflow-hidden px-6 py-28 lg:px-10">
+            <section id="about" className="relative scroll-mt-24 overflow-hidden px-4 py-16 sm:px-6 sm:py-28 lg:px-10">
                 <div className="pointer-events-none absolute inset-0" aria-hidden="true">
                     <div className="absolute inset-0" style={dotStyle} />
                     <div
@@ -394,7 +394,7 @@ export default function Home() {
                     />
                 </div>
 
-                <div className="relative mx-auto max-w-7xl px-6 py-28 lg:px-10">
+                <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-28 lg:px-10">
                     <div className="grid items-center gap-14 lg:grid-cols-2">
                         <motion.div {...reveal()} className="text-center lg:text-left">
                             <span className="text-[11px] font-bold tracking-[0.25em] text-[#AE8190]">MADE FOR OUR CHURCH</span>
@@ -445,7 +445,7 @@ export default function Home() {
             </section>
 
             {/* ===== HOW IT WORKS: white fading to blush, with grid ===== */}
-            <section className="relative overflow-hidden border-y border-[#F0E6EA] bg-gradient-to-b from-white via-[#FBF4F6] to-white px-6 py-28 lg:px-10">
+            <section className="relative overflow-hidden border-y border-[#F0E6EA] bg-gradient-to-b from-white via-[#FBF4F6] to-white px-4 py-16 sm:px-6 sm:py-28 lg:px-10">
                 <div
                     className="pointer-events-none absolute inset-0"
                     aria-hidden="true"
@@ -496,10 +496,10 @@ export default function Home() {
             </section>
 
             {/* ===== CLOSING CTA ===== */}
-            <section className="relative overflow-hidden px-6 py-28">
+            <section className="relative overflow-hidden px-4 py-16 sm:px-6 sm:py-28">
                 <motion.div
                     {...reveal()}
-                    className="relative mx-auto grid max-w-6xl items-center gap-12 overflow-hidden rounded-[32px] border border-[#EFE6E9] bg-gradient-to-br from-[#F6EAEE] via-[#F8F2F4] to-[#EFEBF6] px-7 py-16 shadow-[0_20px_65px_rgba(95,68,81,0.08)] sm:px-14 lg:grid-cols-2"
+                    className="relative mx-auto grid max-w-6xl items-center gap-10 overflow-hidden rounded-[28px] border border-[#EFE6E9] bg-gradient-to-br from-[#F6EAEE] via-[#F8F2F4] to-[#EFEBF6] px-5 py-12 shadow-[0_20px_65px_rgba(95,68,81,0.08)] sm:gap-12 sm:rounded-[32px] sm:px-14 sm:py-16 lg:grid-cols-2"
                 >
                     <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/70 blur-[80px]" />
                     <div className="pointer-events-none absolute inset-0 opacity-70" style={dotStyle} />
@@ -547,7 +547,7 @@ export default function Home() {
             </section>
 
             {/* ===== FOOTER: same white, blush and rose palette as the page ===== */}
-            <footer className="relative isolate overflow-hidden bg-gradient-to-b from-[#F3E5EC] via-[#EFE5F1] to-[#E6DEF0] px-6 pb-8 pt-28 lg:px-10">
+            <footer className="relative isolate overflow-hidden bg-gradient-to-b from-[#F3E5EC] via-[#EFE5F1] to-[#E6DEF0] px-4 pb-8 pt-20 sm:px-6 sm:pt-28 lg:px-10">
                 <svg className="absolute left-0 top-0 z-10 h-16 w-full" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true">
                     <path
                         fill="#FFFFFF"

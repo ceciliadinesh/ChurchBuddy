@@ -12,8 +12,7 @@ import SpotlightCard from "@/components/SpotlightCard";
 import GhostFibers from "@/components/GhostFibers";
 import "./AdminLogin.css";
 
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const API_URL = "";
 
 export default function AdminLogin() {
   const navigate = useNavigate();

@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   Search,
@@ -13,16 +12,27 @@ import {
   X,
   Contact,
   Smartphone,
+  CalendarDays,
+  ClipboardCheck,
+  Clock,
+  ChevronDown,
+  FileText,
+  UserRound,
 } from "lucide-react";
 import "./LectorManagement.css";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-
+const API_URL = "";
 const emptyForm = {
   first_name: "",
   last_name: "",
   phone: "",
 };
+
+const MONTHS = [
+  "January", "February", "March", "April",
+  "May", "June", "July", "August",
+  "September", "October", "November", "December",
+];
 
 function getList(data) {
   return Array.isArray(data) ? data : data?.items || [];
@@ -41,6 +51,152 @@ function getInitials(lector) {
   return `${lector.first_name?.[0] || ""}${lector.last_name?.[0] || ""}`.toUpperCase();
 }
 
+/* ---------- Monthly form helpers ---------- */
+
+function getFormDate(form) {
+  if (!form) return null;
+
+  const titleMatch = String(form.title || "").match(/([A-Za-z]+)\s+(\d{4})/);
+  const rawMonth = form.month ?? form.month_number ?? form.month_name;
+  let monthIndex = -1;
+
+  if (typeof rawMonth === "number" || /^\d+$/.test(String(rawMonth ?? ""))) {
+    const numericMonth = Number(rawMonth);
+    if (numericMonth >= 1 && numericMonth <= 12) monthIndex = numericMonth - 1;
+  } else if (rawMonth) {
+    const normalized = String(rawMonth).trim().toLowerCase();
+    monthIndex = MONTHS.findIndex(
+      (month) =>
+        month.toLowerCase() === normalized ||
+        month.toLowerCase().startsWith(normalized)
+    );
+  }
+
+  if (monthIndex < 0 && titleMatch) {
+    monthIndex = MONTHS.findIndex(
+      (month) => month.toLowerCase() === titleMatch[1].toLowerCase()
+    );
+  }
+
+  const year = Number(form.year ?? titleMatch?.[2] ?? 0);
+
+  if (!year || monthIndex < 0 || monthIndex > 11) return null;
+
+  return { year, monthIndex, value: year * 12 + monthIndex };
+}
+
+function sortMonthlyForms(forms) {
+  return [...forms].sort((a, b) => {
+    const dateA = getFormDate(a)?.value ?? -Infinity;
+    const dateB = getFormDate(b)?.value ?? -Infinity;
+    return dateB - dateA;
+  });
+}
+
+function getDefaultForm(forms) {
+  if (!forms.length) return null;
+
+  const now = new Date();
+  const currentValue = now.getFullYear() * 12 + now.getMonth();
+
+  const currentMonthForm = forms.find(
+    (form) => getFormDate(form)?.value === currentValue
+  );
+  if (currentMonthForm) return currentMonthForm;
+
+  const latestPastForm = forms.find(
+    (form) => (getFormDate(form)?.value ?? Infinity) <= currentValue
+  );
+
+  return latestPastForm || forms[0];
+}
+
+function getSubmissionName(submission) {
+  const lector = submission.lector;
+  const id = submission.lector_id;
+
+  if (!lector) return `Lector #${id}`;
+
+  const firstName = lector.first_name || lector.firstname || "";
+  const lastName = lector.last_name || lector.lastname || "";
+  const combined = `${firstName} ${lastName}`.trim();
+
+  return combined || lector.full_name || lector.name || `Lector #${id}`;
+}
+
+/* ---------- Submission details ---------- */
+
+function SubmissionDetails({ submission }) {
+  return (
+    <div className="lector-sub-details">
+      <div className="lector-sub-info-grid">
+        <div className="lector-sub-info-item">
+          <span>Submission ID</span>
+          <strong>{submission.submission_id ?? "—"}</strong>
+        </div>
+        <div className="lector-sub-info-item">
+          <span>Lector ID</span>
+          <strong>{submission.lector_id ?? "—"}</strong>
+        </div>
+        <div className="lector-sub-info-item">
+          <span>Day availability</span>
+          <strong>{submission.day_availability || "Not specified"}</strong>
+        </div>
+        <div className="lector-sub-info-item">
+          <span>Mass preference</span>
+          <strong>{submission.mass_preference || "Not specified"}</strong>
+        </div>
+      </div>
+
+      <div className="lector-sub-section">
+        <h4><CalendarDays size={16} /> Available days</h4>
+        {submission.available_days?.length ? (
+          <div className="lector-sub-tags">
+            {submission.available_days.map((day, index) => (
+              <span key={`${day}-${index}`}>{day}</span>
+            ))}
+          </div>
+        ) : <p>Not specified</p>}
+      </div>
+
+      <div className="lector-sub-section">
+        <h4><ClipboardCheck size={16} /> Responsibilities</h4>
+        {submission.responsibilities?.length ? (
+          <div className="lector-sub-tags">
+            {submission.responsibilities.map((item, index) => (
+              <span key={`${item}-${index}`}>{item}</span>
+            ))}
+          </div>
+        ) : <p>None selected</p>}
+      </div>
+
+      <div className="lector-sub-section">
+        <h4><Clock size={16} /> Unavailable dates</h4>
+        {submission.unavailable_dates?.length ? (
+          <div className="lector-sub-dates">
+            {submission.unavailable_dates.map((date, index) => (
+              <div className="lector-sub-date-item" key={`${date.start_date}-${index}`}>
+                <CalendarDays size={16} />
+                <div>
+                  <strong>{date.start_date} to {date.end_date}</strong>
+                  {date.reason && <span>{date.reason}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : <p>No unavailable dates submitted.</p>}
+      </div>
+
+      <div className="lector-sub-section">
+        <h4>Additional requests</h4>
+        <p className="lector-sub-requests">
+          {submission.additional_requests || "None"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export default function LectorManagement() {
   const [lectors, setLectors] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -51,6 +207,14 @@ export default function LectorManagement() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
+  // Monthly availability submissions
+  const [monthlyForms, setMonthlyForms] = useState([]);
+  const [selectedMonthlyForm, setSelectedMonthlyForm] = useState("");
+  const [submissions, setSubmissions] = useState([]);
+  const [submissionSearch, setSubmissionSearch] = useState("");
+  const [submissionsLoading, setSubmissionsLoading] = useState(true);
+  const [submissionsError, setSubmissionsError] = useState("");
 
   function headers() {
     return {
@@ -82,8 +246,80 @@ export default function LectorManagement() {
     }
   }
 
+  async function loadSubmissionsFor(formId) {
+    setSubmissionsLoading(true);
+    setSubmissionsError("");
+
+    try {
+      const response = await fetch(
+        `${API_URL}/availability/monthly-form/${formId}`,
+        { headers: headers() }
+      );
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(response, "Unable to load submissions.")
+        );
+      }
+
+      setSubmissions(getList(await response.json()));
+    } catch (err) {
+      setSubmissions([]);
+      setSubmissionsError(err.message || "Unable to load submissions.");
+    } finally {
+      setSubmissionsLoading(false);
+    }
+  }
+
+  async function loadMonthlyForms() {
+    setSubmissionsLoading(true);
+    setSubmissionsError("");
+
+    try {
+      const response = await fetch(`${API_URL}/monthly-forms/`, {
+        headers: headers(),
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(response, "Unable to load monthly forms.")
+        );
+      }
+
+      const formList = sortMonthlyForms(getList(await response.json()));
+      setMonthlyForms(formList);
+
+      if (!formList.length) {
+        setSelectedMonthlyForm("");
+        setSubmissions([]);
+        setSubmissionsLoading(false);
+        return;
+      }
+
+      const formId = String(getDefaultForm(formList).id);
+      setSelectedMonthlyForm(formId);
+      await loadSubmissionsFor(formId);
+    } catch (err) {
+      setSubmissionsError(err.message || "Unable to load monthly forms.");
+      setSubmissionsLoading(false);
+    }
+  }
+
+  async function changeMonthlyForm(formId) {
+    setSelectedMonthlyForm(formId);
+    setSubmissionSearch("");
+
+    if (!formId) {
+      setSubmissions([]);
+      return;
+    }
+
+    await loadSubmissionsFor(formId);
+  }
+
   useEffect(() => {
     loadLectors();
+    loadMonthlyForms();
   }, []);
 
   const activeCount = lectors.filter((lector) => lector.is_active).length;
@@ -102,6 +338,14 @@ export default function LectorManagement() {
       return fullName.includes(query) || phone.includes(query);
     });
   }, [lectors, search]);
+
+  const filteredSubmissions = useMemo(() => {
+    const query = submissionSearch.trim().toLowerCase();
+
+    return submissions.filter((submission) =>
+      getSubmissionName(submission).toLowerCase().includes(query)
+    );
+  }, [submissions, submissionSearch]);
 
   function startAdd() {
     setEditingId(null);
@@ -442,6 +686,126 @@ export default function LectorManagement() {
             <strong>{lectors.length}</strong> lectors
           </div>
         )}
+      </section>
+
+      {/* Monthly availability submissions */}
+      <section className="lector-panel lector-sub-panel">
+        <div className="lector-panel-header">
+          <div>
+            <div className="lector-panel-title-row">
+              <h2>Monthly availability submissions</h2>
+              <span className="lector-count-badge">{submissions.length}</span>
+            </div>
+            <p>Choose a month and search for a lector to see what they submitted.</p>
+          </div>
+
+          <label className="lector-sub-select">
+            <CalendarDays size={17} />
+            <select
+              value={selectedMonthlyForm}
+              onChange={(event) => changeMonthlyForm(event.target.value)}
+              disabled={!monthlyForms.length || submissionsLoading}
+              aria-label="Select month"
+            >
+              {!monthlyForms.length && <option value="">No monthly forms</option>}
+              {monthlyForms.map((monthlyForm) => (
+                <option key={monthlyForm.id} value={monthlyForm.id}>
+                  {monthlyForm.title || `${monthlyForm.month}/${monthlyForm.year}`}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={15} />
+          </label>
+        </div>
+
+        <div className="lector-toolbar">
+          <div className="lector-search">
+            <Search size={18} />
+            <input
+              type="search"
+              placeholder="Search submissions by lector name..."
+              value={submissionSearch}
+              onChange={(event) => setSubmissionSearch(event.target.value)}
+              aria-label="Search submissions by lector name"
+            />
+            {submissionSearch && (
+              <button
+                type="button"
+                onClick={() => setSubmissionSearch("")}
+                aria-label="Clear submission search"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          <span className="lector-results-label">
+            Showing {filteredSubmissions.length} of {submissions.length}
+          </span>
+        </div>
+
+        <div className="lector-sub-body">
+          {submissionsError && (
+            <div className="lector-alert lector-alert-error" role="alert">
+              <span>{submissionsError}</span>
+              <button onClick={() => setSubmissionsError("")} aria-label="Dismiss error">
+                <X size={17} />
+              </button>
+            </div>
+          )}
+
+          {submissionsLoading ? (
+            <div className="lector-empty-state lector-sub-empty">
+              <div className="lector-empty-icon">
+                <RefreshCw size={25} className="lector-spinning" />
+              </div>
+              <h3>Loading submissions</h3>
+              <p>Fetching this month's availability.</p>
+            </div>
+          ) : filteredSubmissions.length === 0 ? (
+            <div className="lector-empty-state lector-sub-empty">
+              <div className="lector-empty-icon">
+                <FileText size={27} />
+              </div>
+              <h3>
+                {submissionSearch
+                  ? "No matching submissions"
+                  : monthlyForms.length
+                    ? "No submissions yet"
+                    : "No monthly forms yet"}
+              </h3>
+              <p>
+                {submissionSearch
+                  ? "Try another lector name."
+                  : monthlyForms.length
+                    ? "No lector has submitted availability for this month."
+                    : "Create a monthly form to start collecting availability."}
+              </p>
+            </div>
+          ) : (
+            <div className="lector-sub-list">
+              {filteredSubmissions.map((submission) => (
+                <details
+                  key={submission.submission_id}
+                  className="lector-sub-card"
+                >
+                  <summary className="lector-sub-summary">
+                    <div className="lector-sub-avatar">
+                      <UserRound size={20} />
+                    </div>
+                    <div className="lector-sub-who">
+                      <strong>{getSubmissionName(submission)}</strong>
+                      <span>Lector ID: {submission.lector_id}</span>
+                    </div>
+                    <span className="lector-sub-view">View submission</span>
+                    <ChevronDown size={18} className="lector-sub-chevron" />
+                  </summary>
+                  <SubmissionDetails submission={submission} />
+                </details>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
 
       {showForm && (
