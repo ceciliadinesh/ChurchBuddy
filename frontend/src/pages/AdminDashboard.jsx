@@ -1,5 +1,4 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   UsersRound,
@@ -8,22 +7,103 @@ import {
   CircleAlert,
   ArrowRight,
   RefreshCw,
-  Search,
-  FileText,
   ChevronDown,
-  ChevronUp,
-  Clock,
   CalendarCheck,
-  UserRound,
+  MessageCircle,
+  Sparkles,
+  ChartColumn,
+  ListChecks,
 } from "lucide-react";
 
 import "./AdminDashboard.css";
 
-const API_URL =
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const API_URL = "";
+
+const MONTHS = [
+  "January", "February", "March", "April",
+  "May", "June", "July", "August",
+  "September", "October", "November", "December",
+];
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function getList(data) {
   return Array.isArray(data) ? data : data?.items || [];
+}
+
+/**
+ * Handles common API formats:
+ * month: 1, "1", "January", "jan"
+ * title: "January 2027"
+ */
+function getFormDate(form) {
+  if (!form) return null;
+
+  const titleMatch = String(form.title || "").match(
+    /([A-Za-z]+)\s+(\d{4})/
+  );
+
+  const rawMonth = form.month ?? form.month_number ?? form.month_name;
+  let monthIndex = -1;
+
+  if (typeof rawMonth === "number" || /^\d+$/.test(String(rawMonth ?? ""))) {
+    const numericMonth = Number(rawMonth);
+    if (numericMonth >= 1 && numericMonth <= 12) {
+      monthIndex = numericMonth - 1;
+    }
+  } else if (rawMonth) {
+    const normalized = String(rawMonth).trim().toLowerCase();
+    monthIndex = MONTHS.findIndex(
+      (month) =>
+        month.toLowerCase() === normalized ||
+        month.toLowerCase().startsWith(normalized)
+    );
+  }
+
+  if (monthIndex < 0 && titleMatch) {
+    monthIndex = MONTHS.findIndex(
+      (month) => month.toLowerCase() === titleMatch[1].toLowerCase()
+    );
+  }
+
+  const year = Number(form.year ?? titleMatch?.[2] ?? 0);
+
+  if (!year || monthIndex < 0 || monthIndex > 11) {
+    return null;
+  }
+
+  return {
+    year,
+    monthIndex,
+    value: year * 12 + monthIndex,
+  };
+}
+
+function sortMonthlyForms(forms) {
+  return [...forms].sort((a, b) => {
+    const dateA = getFormDate(a)?.value ?? -Infinity;
+    const dateB = getFormDate(b)?.value ?? -Infinity;
+    return dateB - dateA;
+  });
+}
+
+function getDefaultForm(forms) {
+  if (!forms.length) return null;
+
+  const now = new Date();
+  const currentValue = now.getFullYear() * 12 + now.getMonth();
+
+  const currentMonthForm = forms.find(
+    (form) => getFormDate(form)?.value === currentValue
+  );
+
+  if (currentMonthForm) return currentMonthForm;
+
+  const latestPastForm = forms.find(
+    (form) => (getFormDate(form)?.value ?? Infinity) <= currentValue
+  );
+
+  return latestPastForm || forms[0];
 }
 
 async function apiGet(path) {
@@ -49,48 +129,206 @@ async function apiGet(path) {
   return data;
 }
 
-function getLectorName(lector, lectorId) {
-  if (!lector) return `Lector #${lectorId}`;
-
-  const firstName =
-    lector.first_name || lector.firstname || "";
-
-  const lastName =
-    lector.last_name || lector.lastname || "";
-
-  const combinedName = `${firstName} ${lastName}`.trim();
-
-  return (
-    combinedName ||
-    lector.full_name ||
-    lector.name ||
-    `Lector #${lectorId}`
-  );
-}
+/* ---------- Small components ---------- */
 
 function StatCard({ label, value, note, icon: Icon, color }) {
   return (
-    <div className="dashboard-stat-card">
+    <article className="dashboard-stat-card">
       <div className="dashboard-stat-top">
         <div className={`dashboard-stat-icon ${color}`}>
           <Icon size={21} strokeWidth={1.9} />
         </div>
+        <span className="dashboard-stat-note">{note}</span>
+      </div>
+      <div className="dashboard-stat-value">{value}</div>
+      <div className="dashboard-stat-label">{label}</div>
+    </article>
+  );
+}
 
-        <span className="dashboard-stat-note">
-          {note}
-        </span>
+function MiniCalendar({ form }) {
+  const today = new Date();
+  const selectedDate = getFormDate(form);
+
+  const year = selectedDate?.year ?? today.getFullYear();
+  const month = selectedDate?.monthIndex ?? today.getMonth();
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const cells = [
+    ...Array(firstWeekday).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
+  ];
+
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  return (
+    <section className="dashboard-mini-calendar" aria-label="Monthly calendar">
+      <div className="mini-calendar-header">
+        <div>
+          <span className="mini-calendar-eyebrow">MONTH AT A GLANCE</span>
+          <h2>{MONTHS[month]} {year}</h2>
+          <p>Calendar overview</p>
+        </div>
+        <div className="mini-calendar-icon">
+          <CalendarDays size={21} />
+        </div>
       </div>
 
-      <div className="dashboard-stat-value">
-        {value}
+      <div className="mini-calendar-grid">
+        {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
+          <span className="mini-calendar-weekday" key={`${day}-${index}`}>
+            {day}
+          </span>
+        ))}
+
+        {cells.map((date, index) => {
+          const isToday =
+            date !== null &&
+            year === today.getFullYear() &&
+            month === today.getMonth() &&
+            date === today.getDate();
+
+          return (
+            <span
+              key={`date-${index}`}
+              className={[
+                "mini-calendar-date",
+                date === null ? "empty-date" : "",
+                isToday ? "today-date" : "",
+              ].filter(Boolean).join(" ")}
+              aria-current={isToday ? "date" : undefined}
+            >
+              {date ?? ""}
+            </span>
+          );
+        })}
       </div>
 
-      <div className="dashboard-stat-label">
-        {label}
+      <div className="mini-calendar-footer">
+        <span className="mini-calendar-today-dot" />
+        <span>Today</span>
+      </div>
+    </section>
+  );
+}
+
+function EmptyState({ icon: Icon, children }) {
+  return (
+    <div className="dashboard-empty-state">
+      <Icon size={28} />
+      <p>{children}</p>
+    </div>
+  );
+}
+
+/* ---------- Chart components (pure SVG / CSS, no extra library) ---------- */
+
+function RingChart({ value, total, centerLabel, color = "#805a68", track = "#eee5e8" }) {
+  const size = 150;
+  const stroke = 16;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const ratio = total > 0 ? Math.min(value / total, 1) : 0;
+
+  return (
+    <div className="chart-ring">
+      <svg
+        viewBox={`0 0 ${size} ${size}`}
+        role="img"
+        aria-label={`${Math.round(ratio * 100)} percent ${centerLabel}`}
+      >
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={track}
+          strokeWidth={stroke}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={`${circumference * ratio} ${circumference}`}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          className="chart-ring-arc"
+        />
+      </svg>
+      <div className="chart-ring-center">
+        <strong>{Math.round(ratio * 100)}%</strong>
+        <span>{centerLabel}</span>
       </div>
     </div>
   );
 }
+
+function ColumnChart({ data }) {
+  const max = Math.max(...data.map((item) => item.value), 1);
+
+  return (
+    <div className="chart-columns" role="img" aria-label="Availability by day of week">
+      {data.map((item) => (
+        <div className="chart-column" key={item.label}>
+          <span className="chart-column-value">{item.value}</span>
+          <div className="chart-column-track">
+            <div
+              className="chart-column-fill"
+              style={{ height: `${(item.value / max) * 100}%` }}
+            />
+          </div>
+          <span className="chart-column-label">{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BarList({ items }) {
+  const max = Math.max(...items.map((item) => item.value), 1);
+
+  return (
+    <div className="chart-bar-list">
+      {items.map((item) => (
+        <div className="chart-bar-row" key={item.label}>
+          <div className="chart-bar-meta">
+            <span title={item.label}>{item.label}</span>
+            <strong>{item.value}</strong>
+          </div>
+          <div className="chart-bar-track">
+            <div
+              className="chart-bar-fill"
+              style={{ width: `${(item.value / max) * 100}%` }}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChartCard({ title, description, icon: Icon, className = "", children }) {
+  return (
+    <section className={`dashboard-panel dashboard-chart-card ${className}`}>
+      <div className="dashboard-chart-heading">
+        <div className="dashboard-chart-icon">
+          <Icon size={17} />
+        </div>
+        <div>
+          <h3>{title}</h3>
+          <p>{description}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/* ---------- Page ---------- */
 
 export default function AdminDashboard() {
   const [lectors, setLectors] = useState([]);
@@ -99,15 +337,12 @@ export default function AdminDashboard() {
   const [submissions, setSubmissions] = useState([]);
 
   const [selectedForm, setSelectedForm] = useState("");
-  const [searchName, setSearchName] = useState("");
 
   const [loading, setLoading] = useState(true);
-  const [submissionLoading, setSubmissionLoading] =
-    useState(false);
-
+  const [monthLoading, setMonthLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function loadDashboard() {
+  const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError("");
 
@@ -118,53 +353,50 @@ export default function AdminDashboard() {
       ]);
 
       const lectorList = getList(lectorData);
-      const formList = getList(formData);
+      const formList = sortMonthlyForms(getList(formData));
 
       setLectors(lectorList);
       setForms(formList);
 
-      if (formList.length > 0) {
-        const previousFormExists = formList.some(
-          (form) => String(form.id) === String(selectedForm)
-        );
-
-        const formId = previousFormExists
-          ? String(selectedForm)
-          : String(formList[0].id);
-
-        setSelectedForm(formId);
-
-        const [assignmentData, submissionData] =
-          await Promise.all([
-            apiGet(`/assignments/${formId}`),
-            apiGet(`/availability/monthly-form/${formId}`),
-          ]);
-
-        setAssignments(getList(assignmentData));
-        setSubmissions(getList(submissionData));
-      } else {
+      if (!formList.length) {
         setSelectedForm("");
         setAssignments([]);
         setSubmissions([]);
+        return;
       }
+
+      const selectedStillExists = formList.some(
+        (form) => String(form.id) === String(selectedForm)
+      );
+
+      const defaultForm = getDefaultForm(formList);
+      const formId = selectedStillExists
+        ? String(selectedForm)
+        : String(defaultForm.id);
+
+      setSelectedForm(formId);
+
+      const [assignmentData, submissionData] = await Promise.all([
+        apiGet(`/assignments/${formId}`),
+        apiGet(`/availability/monthly-form/${formId}`),
+      ]);
+
+      setAssignments(getList(assignmentData));
+      setSubmissions(getList(submissionData));
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Could not load the dashboard.");
     } finally {
       setLoading(false);
     }
-  }
+  }, [selectedForm]);
 
   useEffect(() => {
     loadDashboard();
-
-    // Initial dashboard load.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, []); // Load once on page entry.
 
   async function changeForm(formId) {
     setSelectedForm(formId);
     setError("");
-    setSearchName("");
 
     if (!formId) {
       setAssignments([]);
@@ -172,52 +404,79 @@ export default function AdminDashboard() {
       return;
     }
 
-    setSubmissionLoading(true);
+    setMonthLoading(true);
 
     try {
-      const [assignmentData, submissionData] =
-        await Promise.all([
-          apiGet(`/assignments/${formId}`),
-          apiGet(`/availability/monthly-form/${formId}`),
-        ]);
+      const [assignmentData, submissionData] = await Promise.all([
+        apiGet(`/assignments/${formId}`),
+        apiGet(`/availability/monthly-form/${formId}`),
+      ]);
 
       setAssignments(getList(assignmentData));
       setSubmissions(getList(submissionData));
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Could not load this month's information.");
     } finally {
-      setSubmissionLoading(false);
+      setMonthLoading(false);
     }
   }
 
-  const activeLectors = lectors.filter(
-    (lector) => lector.is_active
-  ).length;
+  const activeLectors = useMemo(
+    () => lectors.filter((lector) => lector.is_active).length,
+    [lectors]
+  );
 
-  const assignedPositions = assignments.filter(
-    (assignment) => assignment.lector_id !== null
-  ).length;
+  const assignedPositions = useMemo(
+    () => assignments.filter((item) => item.lector_id !== null && item.lector_id !== undefined).length,
+    [assignments]
+  );
 
-  const unfilledPositions = assignments.filter(
-    (assignment) => assignment.lector_id === null
-  ).length;
+  const unfilledPositions = useMemo(
+    () => assignments.filter((item) => item.lector_id === null || item.lector_id === undefined).length,
+    [assignments]
+  );
 
-  const progress =
-    assignments.length > 0
-      ? (assignedPositions / assignments.length) * 100
-      : 0;
+  const progress = assignments.length
+    ? (assignedPositions / assignments.length) * 100
+    : 0;
 
-  const filteredSubmissions = submissions.filter(
-    (submission) => {
-      const name = getLectorName(
-        submission.lector,
-        submission.lector_id
-      );
+  // Chart data: how many submissions list each weekday as available
+  const dayData = useMemo(() => {
+    const counts = Array(7).fill(0);
 
-      return name
-        .toLowerCase()
-        .includes(searchName.trim().toLowerCase());
-    }
+    submissions.forEach((submission) => {
+      (submission.available_days || []).forEach((day) => {
+        const index = WEEKDAYS.findIndex(
+          (name) => name.toLowerCase() === String(day).trim().slice(0, 3).toLowerCase()
+        );
+        if (index >= 0) counts[index] += 1;
+      });
+    });
+
+    return WEEKDAYS.map((label, index) => ({ label, value: counts[index] }));
+  }, [submissions]);
+
+  // Chart data: most chosen responsibilities
+  const responsibilityData = useMemo(() => {
+    const counts = new Map();
+
+    submissions.forEach((submission) => {
+      (submission.responsibilities || []).forEach((item) => {
+        const key = String(item).trim();
+        if (key) counts.set(key, (counts.get(key) || 0) + 1);
+      });
+    });
+
+    return [...counts.entries()]
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 5);
+  }, [submissions]);
+
+  const hasDayData = dayData.some((item) => item.value > 0);
+
+  const selectedFormObject = forms.find(
+    (form) => String(form.id) === String(selectedForm)
   );
 
   const stats = [
@@ -252,27 +511,18 @@ export default function AdminDashboard() {
   ];
 
   return (
-    <div className="admin-dashboard">
-
-      {/* Page heading */}
-
-      <div className="dashboard-header">
+    <main className="admin-dashboard">
+      <header className="dashboard-header">
         <div className="dashboard-heading-content">
-          <p className="dashboard-eyebrow">
-            YOUR CHURCH AT A GLANCE
-          </p>
-
-          <h1 className="dashboard-title">
-            Admin Dashboard
-          </h1>
-
+          <p className="dashboard-eyebrow">YOUR CHURCH AT A GLANCE</p>
+          <h1 className="dashboard-title">Admin Dashboard</h1>
           <p className="dashboard-description">
-            An overview of your lector community and
-            monthly service schedule.
+            An overview of your lector community and monthly service schedule.
           </p>
         </div>
 
         <button
+          type="button"
           className="dashboard-refresh-button"
           onClick={loadDashboard}
           disabled={loading}
@@ -283,12 +533,10 @@ export default function AdminDashboard() {
           />
           <span>Refresh</span>
         </button>
-      </div>
-
-      {/* Error message */}
+      </header>
 
       {error && (
-        <div className="dashboard-error">
+        <div className="dashboard-error" role="alert">
           <CircleAlert size={18} />
           <span>{error}</span>
         </div>
@@ -301,422 +549,246 @@ export default function AdminDashboard() {
         </div>
       ) : (
         <>
-          {/* Statistics */}
-
-          <section className="dashboard-stats-grid">
+          <section className="dashboard-stats-grid" aria-label="Dashboard statistics">
             {stats.map((stat) => (
-              <StatCard
-                key={stat.label}
-                {...stat}
-              />
+              <StatCard key={stat.label} {...stat} />
             ))}
           </section>
 
-          {/* Monthly assignments */}
+          <div className="dashboard-overview-grid">
+            <MiniCalendar form={selectedFormObject} />
 
-          <section className="dashboard-panel">
-            <div className="dashboard-panel-header">
-              <div>
-                <div className="dashboard-section-title">
-                  <CalendarCheck size={19} />
-                  <h2>Monthly assignments</h2>
+            <section className="dashboard-panel dashboard-assignments-panel">
+              <div className="dashboard-panel-header">
+                <div>
+                  <div className="dashboard-section-title">
+                    <CalendarCheck size={19} />
+                    <h2>Monthly Assignments</h2>
+                  </div>
+                  <p className="dashboard-section-description">
+                    Monitor assignment progress for each monthly form.
+                  </p>
                 </div>
 
-                <p className="dashboard-section-description">
-                  Monitor assignment progress for each monthly form.
-                </p>
+                <label className="dashboard-select-wrapper">
+                  <CalendarDays size={17} />
+                  <select
+                    value={selectedForm}
+                    onChange={(event) => changeForm(event.target.value)}
+                    className="dashboard-form-select"
+                    disabled={!forms.length || monthLoading}
+                    aria-label="Select monthly form"
+                  >
+                    {forms.map((form) => (
+                      <option key={form.id} value={form.id}>
+                        {form.title || `${form.month}/${form.year}`}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={15} />
+                </label>
               </div>
 
-              <div className="dashboard-select-wrapper">
-                <CalendarDays size={17} />
+              {!forms.length ? (
+                <EmptyState icon={CalendarDays}>
+                  No monthly forms have been created yet.
+                </EmptyState>
+              ) : assignments.length === 0 ? (
+                <EmptyState icon={ClipboardCheck}>
+                  No assignment positions found for this monthly form yet.
+                </EmptyState>
+              ) : (
+                <div className="dashboard-progress-content">
+                  <div className="dashboard-progress-summary">
+                    <div>
+                      <span className="dashboard-progress-caption">
+                        Assignment completion
+                      </span>
+                      <div className="dashboard-progress-percentage">
+                        {Math.round(progress)}%
+                        <span> completed</span>
+                      </div>
+                    </div>
 
-                <select
-                  value={selectedForm}
-                  onChange={(event) =>
-                    changeForm(event.target.value)
-                  }
-                  className="dashboard-form-select"
-                  disabled={forms.length === 0}
-                >
-                  {forms.map((form) => (
-                    <option
-                      key={form.id}
-                      value={form.id}
-                    >
-                      {form.title ||
-                        `${form.month}/${form.year}`}
-                    </option>
-                  ))}
-                </select>
-
-                <ChevronDown size={15} />
-              </div>
-            </div>
-
-            {assignments.length === 0 ? (
-              <div className="dashboard-empty-state">
-                <ClipboardCheck size={28} />
-                <p>
-                  No assignment positions found for this
-                  monthly form yet.
-                </p>
-              </div>
-            ) : (
-              <div className="dashboard-progress-content">
-                <div className="dashboard-progress-summary">
-                  <div>
-                    <span className="dashboard-progress-caption">
-                      Assignment completion
-                    </span>
-
-                    <div className="dashboard-progress-percentage">
-                      {Math.round(progress)}%
-                      <span> completed</span>
+                    <div className="dashboard-progress-count">
+                      <strong>
+                        {assignedPositions}
+                        <span> / {assignments.length}</span>
+                      </strong>
+                      <small>Filled positions</small>
                     </div>
                   </div>
 
-                  <div className="dashboard-progress-count">
-                    <strong>
-                      {assignedPositions}
-                      <span> / {assignments.length}</span>
-                    </strong>
-                    <small>Filled positions</small>
+                  <div
+                    className="dashboard-progress-track"
+                    role="progressbar"
+                    aria-label="Assignment completion"
+                    aria-valuenow={Math.round(progress)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className="dashboard-progress-fill"
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+
+                  <div className="dashboard-progress-footer">
+                    <span>
+                      <span className="progress-dot filled-dot" />
+                      {assignedPositions} Assigned
+                    </span>
+                    <span>
+                      <span className="progress-dot empty-dot" />
+                      {unfilledPositions} Unfilled
+                    </span>
+                    <span>{assignments.length} Total positions</span>
                   </div>
                 </div>
-
-                <div
-                  className="dashboard-progress-track"
-                  role="progressbar"
-                  aria-valuenow={Math.round(progress)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className="dashboard-progress-fill"
-                    style={{
-                      width: `${progress}%`,
-                    }}
-                  />
-                </div>
-
-                <div className="dashboard-progress-footer">
-                  <span>
-                    <span className="progress-dot filled-dot" />
-                    {assignedPositions} Assigned
-                  </span>
-
-                  <span>
-                    <span className="progress-dot empty-dot" />
-                    {unfilledPositions} Unfilled
-                  </span>
-
-                  <span>
-                    {assignments.length} Total positions
-                  </span>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* Availability submissions */}
-
-          <section className="dashboard-panel">
-            <div className="dashboard-panel-header submissions-heading">
-              <div>
-                <div className="dashboard-section-title">
-                  <FileText size={19} />
-                  <h2>Lector Availability Submissions</h2>
-                </div>
-
-                <p className="dashboard-section-description">
-                  Search for a lector to view their submitted
-                  Google Form information.
-                </p>
-              </div>
-
-              <div className="dashboard-submission-count">
-                <strong>{submissions.length}</strong>
-                <span>Submissions</span>
-              </div>
-            </div>
-
-            {/* Search */}
-
-            <div className="dashboard-search-wrapper">
-              <Search size={19} />
-
-              <input
-                type="text"
-                placeholder="Search lector by name..."
-                value={searchName}
-                onChange={(event) =>
-                  setSearchName(event.target.value)
-                }
-                className="dashboard-search-input"
-              />
-
-              {searchName && (
-                <button
-                  type="button"
-                  className="dashboard-clear-search"
-                  onClick={() => setSearchName("")}
-                  aria-label="Clear search"
-                >
-                  ×
-                </button>
               )}
-            </div>
+            </section>
+          </div>
 
-            <div className="dashboard-results-info">
-              Showing{" "}
-              <strong>{filteredSubmissions.length}</strong>{" "}
-              of{" "}
-              <strong>{submissions.length}</strong>{" "}
-              submissions
-            </div>
+          {/* Charts */}
+          <div className={`dashboard-charts-grid ${monthLoading ? "is-refreshing" : ""}`}>
+            <ChartCard
+              title="Position status"
+              description={selectedFormObject?.title || "Selected month"}
+              icon={ClipboardCheck}
+              className="chart-card-ring"
+            >
+              {assignments.length === 0 ? (
+                <p className="chart-empty">No positions to chart yet.</p>
+              ) : (
+                <div className="chart-ring-layout">
+                  <RingChart
+                    value={assignedPositions}
+                    total={assignments.length}
+                    centerLabel="filled"
+                    color="#829b88"
+                  />
+                  <ul className="chart-legend">
+                    <li>
+                      <span className="progress-dot filled-dot" />
+                      Assigned <strong>{assignedPositions}</strong>
+                    </li>
+                    <li>
+                      <span className="progress-dot empty-dot" />
+                      Unfilled <strong>{unfilledPositions}</strong>
+                    </li>
+                  </ul>
+                </div>
+              )}
+            </ChartCard>
 
-            {submissionLoading ? (
-              <div className="dashboard-loading dashboard-small-loading">
-                <RefreshCw
-                  size={21}
-                  className="refresh-spinning"
-                />
-                <p>Loading submissions...</p>
-              </div>
-            ) : filteredSubmissions.length === 0 ? (
-              <div className="dashboard-empty-state">
-                <UsersRound size={28} />
+            <ChartCard
+              title="Availability by day"
+              description="Lectors available on each weekday"
+              icon={ChartColumn}
+            >
+              {hasDayData ? (
+                <ColumnChart data={dayData} />
+              ) : (
+                <p className="chart-empty">No availability submitted for this month.</p>
+              )}
+            </ChartCard>
 
-                <p>
-                  {searchName
-                    ? "No lector submissions match your search."
-                    : "No submissions found for this monthly form."}
-                </p>
-              </div>
-            ) : (
-              <div className="dashboard-submissions-list">
-                {filteredSubmissions.map((submission) => {
-                  const lectorName = getLectorName(
-                    submission.lector,
-                    submission.lector_id
-                  );
+            <ChartCard
+              title="Submission response"
+              description="Active lectors who have replied"
+              icon={UsersRound}
+              className="chart-card-ring"
+            >
+              {activeLectors === 0 ? (
+                <p className="chart-empty">No active lectors yet.</p>
+              ) : (
+                <div className="chart-ring-layout">
+                  <RingChart
+                    value={submissions.length}
+                    total={activeLectors}
+                    centerLabel="replied"
+                    color="#8d80a9"
+                  />
+                  <ul className="chart-legend">
+                    <li>
+                      <span className="progress-dot lavender-dot" />
+                      Submitted <strong>{submissions.length}</strong>
+                    </li>
+                    <li>
+                      <span className="progress-dot empty-dot" />
+                      Active lectors <strong>{activeLectors}</strong>
+                    </li>
+                  </ul>
+                </div>
+              )}
+            </ChartCard>
 
-                  return (
-                    <details
-                      key={submission.submission_id}
-                      className="dashboard-submission-card"
-                    >
-                      <summary className="dashboard-submission-summary">
-                        <div className="dashboard-lector-avatar">
-                          <UserRound size={21} />
-                        </div>
-
-                        <div className="dashboard-lector-info">
-                          <strong>{lectorName}</strong>
-
-                          <span>
-                            Lector ID: {submission.lector_id}
-                          </span>
-                        </div>
-
-                        <span className="dashboard-view-label">
-                          View submission
-                        </span>
-
-                        <ChevronDown
-                          size={19}
-                          className="dashboard-submission-chevron"
-                        />
-                      </summary>
-
-                      <div className="dashboard-submission-details">
-
-                        <div className="submission-info-grid">
-                          <div className="submission-info-item">
-                            <span>Submission ID</span>
-                            <strong>
-                              {submission.submission_id}
-                            </strong>
-                          </div>
-
-                          <div className="submission-info-item">
-                            <span>Lector ID</span>
-                            <strong>
-                              {submission.lector_id}
-                            </strong>
-                          </div>
-
-                          <div className="submission-info-item">
-                            <span>Day Availability</span>
-                            <strong>
-                              {submission.day_availability || "Not specified"}
-                            </strong>
-                          </div>
-
-                          <div className="submission-info-item">
-                            <span>Mass Preference</span>
-                            <strong>
-                              {submission.mass_preference || "Not specified"}
-                            </strong>
-                          </div>
-                        </div>
-
-                        <div className="submission-detail-section">
-                          <h4>
-                            <CalendarDays size={16} />
-                            Available Days
-                          </h4>
-
-                          {submission.available_days?.length > 0 ? (
-                            <div className="submission-tags">
-                              {submission.available_days.map(
-                                (day, index) => (
-                                  <span key={index}>
-                                    {day}
-                                  </span>
-                                )
-                              )}
-                            </div>
-                          ) : (
-                            <p>Not specified</p>
-                          )}
-                        </div>
-
-                        <div className="submission-detail-section">
-                          <h4>
-                            <ClipboardCheck size={16} />
-                            Responsibilities
-                          </h4>
-
-                          {submission.responsibilities?.length > 0 ? (
-                            <div className="submission-tags">
-                              {submission.responsibilities.map(
-                                (responsibility, index) => (
-                                  <span key={index}>
-                                    {responsibility}
-                                  </span>
-                                )
-                              )}
-                            </div>
-                          ) : (
-                            <p>None selected</p>
-                          )}
-                        </div>
-
-                        <div className="submission-detail-section">
-                          <h4>
-                            <Clock size={16} />
-                            Unavailable Dates
-                          </h4>
-
-                          {submission.unavailable_dates?.length > 0 ? (
-                            <div className="submission-dates-list">
-                              {submission.unavailable_dates.map(
-                                (date, index) => (
-                                  <div
-                                    className="submission-date-item"
-                                    key={index}
-                                  >
-                                    <CalendarDays size={16} />
-
-                                    <div>
-                                      <strong>
-                                        {date.start_date} to {date.end_date}
-                                      </strong>
-
-                                      {date.reason && (
-                                        <span>{date.reason}</span>
-                                      )}
-                                    </div>
-                                  </div>
-                                )
-                              )}
-                            </div>
-                          ) : (
-                            <p>No unavailable dates submitted.</p>
-                          )}
-                        </div>
-
-                        <div className="submission-detail-section">
-                          <h4>Additional Requests</h4>
-
-                          <p className="submission-additional-requests">
-                            {submission.additional_requests || "None"}
-                          </p>
-                        </div>
-
-                      </div>
-                    </details>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Quick actions */}
+            <ChartCard
+              title="Top responsibilities"
+              description="Most chosen duties this month"
+              icon={ListChecks}
+            >
+              {responsibilityData.length ? (
+                <BarList items={responsibilityData} />
+              ) : (
+                <p className="chart-empty">No responsibilities selected yet.</p>
+              )}
+            </ChartCard>
+          </div>
 
           <section className="dashboard-quick-actions-section">
             <div className="dashboard-quick-heading">
-              <h2>Quick Actions</h2>
-
-              <p>
-                Quickly access the main administration sections.
-              </p>
+              <div>
+                <p className="dashboard-eyebrow">WORKSPACE</p>
+                <h2>Quick Actions</h2>
+                <p>Jump straight to the tools you use most.</p>
+              </div>
+              <Sparkles size={23} />
             </div>
 
             <div className="dashboard-quick-actions-grid">
-
-              <Link
-                to="/admin/lectors"
-                className="dashboard-action-card"
-              >
+              <Link to="/admin/lectors" className="dashboard-action-card">
                 <div className="dashboard-action-icon action-rose">
                   <UsersRound size={22} />
                 </div>
-
                 <div className="dashboard-action-content">
                   <h3>Manage Lectors</h3>
-
-                  <p>
-                    Add, edit or deactivate lector accounts.
-                  </p>
+                  <p>Add, edit lectors and view monthly availability submissions.</p>
                 </div>
-
-                <ArrowRight
-                  size={19}
-                  className="dashboard-action-arrow"
-                />
+                <ArrowRight size={19} className="dashboard-action-arrow" />
               </Link>
 
-              <Link
-                to="/admin/scheduling"
-                className="dashboard-action-card"
-              >
+              <Link to="/admin/scheduling" className="dashboard-action-card">
                 <div className="dashboard-action-icon action-sage">
                   <CalendarDays size={22} />
                 </div>
-
                 <div className="dashboard-action-content">
                   <h3>Manage Schedule</h3>
-
-                  <p>
-                    Close forms, select frozen dates and
-                    assign duties.
-                  </p>
+                  <p>Close forms, freeze dates and assign duties.</p>
                 </div>
-
-                <ArrowRight
-                  size={19}
-                  className="dashboard-action-arrow"
-                />
+                <ArrowRight size={19} className="dashboard-action-arrow" />
               </Link>
 
-             
-
+              {/* Confirm this path matches the AI Chat route in your router. */}
+              <Link to="/admin/ai-chat" className="dashboard-action-card">
+                <div className="dashboard-action-icon action-lavender">
+                  <MessageCircle size={22} />
+                </div>
+                <div className="dashboard-action-content">
+                  <h3>AI Church Assistant</h3>
+                  <p>Open ChurchBuddy AI Chat for help with administration.</p>
+                </div>
+                <ArrowRight size={19} className="dashboard-action-arrow" />
+              </Link>
             </div>
           </section>
+
+          <footer className="dashboard-footer">
+            <Sparkles size={13} />
+            <span>Made with care for your church community</span>
+          </footer>
         </>
       )}
-    </div>
+    </main>
   );
 }

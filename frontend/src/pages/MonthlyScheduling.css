@@ -1,32 +1,41 @@
 /* =========================================================
-   MONTHLY SCHEDULING
-   Scoped styles — does not affect other admin pages
+   MONTHLY SCHEDULING (compact)
+   Scoped styles — does not affect other admin pages.
+   Same Home-page look, with tighter spacing and smaller sizes.
 ========================================================= */
 
 .monthly-scheduling {
-    --ms-bg: #fffefa;
+    --ms-bg: #fdfbfc;
     --ms-surface: #ffffff;
-    --ms-cream: #faf9f7;
+    --ms-glass: rgba(255, 255, 255, 0.85);
+    --ms-cream: #fbf6f8;
     --ms-text: #514248;
-    --ms-muted: #95868a;
-    --ms-rose: #805a68;
-    --ms-rose-light: #f8edf0;
-    --ms-rose-border: #eadde0;
+    --ms-ink: #40383c;
+    --ms-muted: #8f8286;
+    --ms-rose: #916a79;
+    --ms-rose-deep: #795665;
+    --ms-rose-accent: #b27e90;
+    --ms-rose-light: #fbf1f4;
+    --ms-rose-border: #efe0e5;
     --ms-sage: #7c9277;
-    --ms-sage-light: #edf2e9;
+    --ms-sage-light: #eef3ea;
     --ms-peach: #bd8b6c;
-    --ms-peach-light: #fbf0e8;
-    --ms-lavender: #8d80a9;
-    --ms-lavender-light: #f0edf7;
-    --ms-border: #eee8e5;
+    --ms-peach-light: #fcf1e9;
+    --ms-lavender: #8c718d;
+    --ms-lavender-light: #f1eef8;
+    --ms-border: #f0e6ea;
     --ms-danger: #a85d61;
-    --ms-danger-light: #fbefef;
-    --ms-shadow: 0 4px 16px rgba(81, 66, 72, 0.045);
+    --ms-danger-light: #fcf0f0;
+    --ms-shadow: 0 6px 22px rgba(95, 68, 81, 0.06);
+    --ms-shadow-hover: 0 10px 28px rgba(95, 68, 81, 0.1);
+    --ms-serif: "Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif;
+    --ms-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
     width: 100%;
     min-width: 0;
     color: var(--ms-text);
     font-family: inherit;
+    font-size: 0.92rem;
 }
 
 .monthly-scheduling *,
@@ -48,7 +57,7 @@
 
 .monthly-scheduling button:disabled {
     cursor: not-allowed;
-    opacity: 0.55;
+    opacity: 0.5;
 }
 
 /* =========================================================
@@ -56,36 +65,63 @@
 ========================================================= */
 
 .monthly-scheduling .page-heading-row {
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 20px;
-    margin-bottom: 26px;
+    gap: 14px;
+    margin-bottom: 14px;
+}
+
+.monthly-scheduling .page-heading-row::before {
+    content: "";
+    position: absolute;
+    inset: -30px -30px -10px -30px;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+        radial-gradient(55% 70% at 8% 10%, rgba(243, 215, 224, 0.7), transparent 70%),
+        radial-gradient(45% 65% at 92% 5%, rgba(226, 222, 244, 0.65), transparent 70%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+    mask-image: linear-gradient(to bottom, #000 55%, transparent);
 }
 
 .monthly-scheduling .eyebrow {
-    margin: 0 0 7px;
-    color: var(--ms-rose);
-    font-size: 0.72rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 4px;
+    color: var(--ms-rose-accent);
+    font-size: 0.62rem;
     font-weight: 800;
-    letter-spacing: 0.13em;
+    letter-spacing: 0.22em;
+}
+
+.monthly-scheduling .eyebrow::before {
+    content: "";
+    width: 20px;
+    height: 1px;
+    background: linear-gradient(90deg, #dcc2cc, transparent);
+    transform: scaleX(-1);
 }
 
 .monthly-scheduling .page-title {
     margin: 0;
-    color: var(--ms-text);
-    font-size: clamp(1.6rem, 3vw, 2rem);
-    font-weight: 750;
-    letter-spacing: -0.035em;
-    line-height: 1.2;
+    color: var(--ms-ink);
+    font-family: var(--ms-serif);
+    font-size: clamp(1.45rem, 2.6vw, 1.85rem);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
 }
 
 .monthly-scheduling .page-description {
-    max-width: 650px;
-    margin: 9px 0 0;
+    max-width: 600px;
+    margin: 5px 0 0;
     color: var(--ms-muted);
-    font-size: 0.92rem;
-    line-height: 1.65;
+    font-size: 0.82rem;
+    line-height: 1.5;
 }
 
 /* =========================================================
@@ -94,22 +130,23 @@
 
 .monthly-scheduling .notice-error,
 .monthly-scheduling .notice-success {
-    margin: 0 0 18px;
-    padding: 13px 16px;
+    margin: 0 0 10px;
+    padding: 9px 13px;
     border: 1px solid;
     border-radius: 12px;
-    font-size: 0.88rem;
-    line-height: 1.55;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    animation: ms-rise 0.3s var(--ms-ease);
 }
 
 .monthly-scheduling .notice-error {
     color: var(--ms-danger);
     background: var(--ms-danger-light);
-    border-color: #efd9da;
+    border-color: #f0d9da;
 }
 
 .monthly-scheduling .notice-success {
-    color: #607b5d;
+    color: #5f7a5b;
     background: var(--ms-sage-light);
     border-color: #dce7d7;
 }
@@ -119,46 +156,80 @@
 ========================================================= */
 
 .monthly-scheduling .content-card {
+    position: relative;
     min-width: 0;
-    margin-bottom: 20px;
-    padding: 23px;
-    background: var(--ms-surface);
+    margin-bottom: 12px;
+    padding: 16px;
+    overflow: hidden;
+    background: var(--ms-glass);
     border: 1px solid var(--ms-border);
-    border-radius: 17px;
+    border-radius: 18px;
     box-shadow: var(--ms-shadow);
+    transition: box-shadow 0.3s var(--ms-ease), border-color 0.3s ease;
+}
+
+.monthly-scheduling .content-card::before {
+    content: "";
+    position: absolute;
+    top: -70px;
+    right: -70px;
+    width: 160px;
+    height: 160px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(241, 211, 221, 0.4), transparent 70%);
+    pointer-events: none;
+}
+
+.monthly-scheduling .content-card > * {
+    position: relative;
+}
+
+.monthly-scheduling .content-card:hover {
+    border-color: var(--ms-rose-border);
+    box-shadow: var(--ms-shadow-hover);
 }
 
 .monthly-scheduling .section-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 20px;
+    gap: 12px;
+    margin-bottom: 12px;
 }
 
 .monthly-scheduling .section-heading h2 {
     margin: 0;
-    color: var(--ms-text);
-    font-size: 1.08rem;
-    font-weight: 750;
-    line-height: 1.4;
+    color: var(--ms-ink);
+    font-family: var(--ms-serif);
+    font-size: 1.1rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
 }
 
 .monthly-scheduling .section-heading p {
-    margin: 5px 0 0;
+    margin: 2px 0 0;
     color: var(--ms-muted);
-    font-size: 0.84rem;
-    line-height: 1.55;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.monthly-scheduling .section-heading > strong {
+    color: var(--ms-rose);
+    font-family: var(--ms-serif);
+    font-size: 1.3rem;
+    font-weight: 600;
 }
 
 .monthly-scheduling .soft-icon {
     flex-shrink: 0;
-    color: var(--ms-rose);
-    padding: 4px;
     width: 34px;
     height: 34px;
-    background: var(--ms-rose-light);
-    border-radius: 10px;
+    padding: 8px;
+    color: var(--ms-rose);
+    background: linear-gradient(135deg, #fbf1f4, #f3eef8);
+    border: 1px solid var(--ms-rose-border);
+    border-radius: 11px;
 }
 
 /* =========================================================
@@ -167,57 +238,83 @@
 
 .monthly-scheduling .primary-button,
 .monthly-scheduling .secondary-button {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    min-height: 41px;
-    padding: 10px 15px;
+    gap: 6px;
+    min-height: 36px;
+    padding: 7px 14px;
+    overflow: hidden;
     border: 1px solid transparent;
-    border-radius: 10px;
-    font-size: 0.84rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
     font-weight: 700;
     line-height: 1.2;
     white-space: nowrap;
     transition:
-        background 0.2s ease,
-        border-color 0.2s ease,
-        color 0.2s ease,
-        transform 0.2s ease,
-        box-shadow 0.2s ease;
+        background 0.25s ease,
+        border-color 0.25s ease,
+        color 0.25s ease,
+        transform 0.25s var(--ms-ease),
+        box-shadow 0.25s ease;
 }
 
 .monthly-scheduling .primary-button {
     color: #fff;
     background: var(--ms-rose);
     border-color: var(--ms-rose);
+    box-shadow: 0 5px 14px rgba(145, 106, 121, 0.2);
+}
+
+.monthly-scheduling .primary-button::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -60%;
+    width: 33%;
+    background: rgba(255, 255, 255, 0.22);
+    transform: skewX(-12deg);
+    transition: left 0.7s ease;
+    pointer-events: none;
 }
 
 .monthly-scheduling .primary-button:hover:not(:disabled) {
-    background: #6e4c59;
-    border-color: #6e4c59;
-    box-shadow: 0 4px 12px rgba(128, 90, 104, 0.18);
+    background: var(--ms-rose-deep);
+    border-color: var(--ms-rose-deep);
+    box-shadow: 0 9px 20px rgba(145, 106, 121, 0.28);
     transform: translateY(-1px);
+}
+
+.monthly-scheduling .primary-button:hover:not(:disabled)::after {
+    left: 130%;
 }
 
 .monthly-scheduling .secondary-button {
-    color: var(--ms-text);
-    background: var(--ms-bg);
-    border-color: var(--ms-border);
+    color: #795d68;
+    background: rgba(255, 255, 255, 0.9);
+    border-color: #e9dce1;
 }
 
 .monthly-scheduling .secondary-button:hover:not(:disabled) {
-    color: var(--ms-rose);
-    background: var(--ms-rose-light);
-    border-color: var(--ms-rose-border);
+    color: var(--ms-rose-deep);
+    background: #fff;
+    border-color: #c69aaa;
+    box-shadow: 0 6px 14px rgba(145, 106, 121, 0.12);
     transform: translateY(-1px);
+}
+
+.monthly-scheduling .primary-button:active:not(:disabled),
+.monthly-scheduling .secondary-button:active:not(:disabled) {
+    transform: translateY(0);
 }
 
 .monthly-scheduling button:focus-visible,
 .monthly-scheduling select:focus-visible,
 .monthly-scheduling input:focus-visible,
 .monthly-scheduling textarea:focus-visible {
-    outline: 3px solid rgba(177, 123, 138, 0.3);
+    outline: 3px solid rgba(178, 126, 144, 0.3);
     outline-offset: 2px;
 }
 
@@ -231,27 +328,38 @@
 .monthly-scheduling .date-add-row input {
     width: 100%;
     min-width: 0;
-    min-height: 43px;
-    padding: 10px 12px;
+    min-height: 38px;
+    padding: 7px 12px;
     color: var(--ms-text);
-    background: var(--ms-bg);
-    border: 1px solid var(--ms-border);
-    border-radius: 10px;
-    font-size: 0.88rem;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #ece1e5;
+    border-radius: 12px;
+    font-size: 0.84rem;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
 }
 
 .monthly-scheduling textarea.form-select {
     resize: vertical;
-    line-height: 1.5;
+    line-height: 1.45;
+}
+
+.monthly-scheduling .form-select::placeholder,
+.monthly-scheduling input::placeholder,
+.monthly-scheduling textarea::placeholder {
+    color: #b9aab0;
+}
+
+.monthly-scheduling .form-select:hover:not(:disabled) {
+    border-color: #dcc4cd;
 }
 
 .monthly-scheduling .form-select:focus,
 .monthly-scheduling input:focus,
 .monthly-scheduling textarea:focus {
-    border-color: #c7aab4;
+    background: #fff;
+    border-color: #c69aaa;
     outline: none;
-    box-shadow: 0 0 0 3px rgba(177, 123, 138, 0.1);
+    box-shadow: 0 0 0 3px rgba(198, 154, 170, 0.15);
 }
 
 .monthly-scheduling .form-select:disabled,
@@ -262,27 +370,27 @@
 }
 
 .monthly-scheduling .schedule-select {
-    max-width: 460px;
+    max-width: 420px;
 }
 
 .monthly-scheduling .field-hint {
     display: block;
-    margin: 12px 0 0;
+    margin: 8px 0 0;
     color: var(--ms-muted);
-    font-size: 0.79rem;
-    line-height: 1.6;
+    font-size: 0.75rem;
+    line-height: 1.5;
 }
 
 .monthly-scheduling .loading-message,
 .monthly-scheduling .empty-state {
-    margin: 14px 0;
-    padding: 15px;
+    margin: 10px 0;
+    padding: 11px;
     color: var(--ms-muted);
-    background: var(--ms-cream);
-    border: 1px dashed var(--ms-border);
-    border-radius: 11px;
-    font-size: 0.86rem;
-    line-height: 1.6;
+    background: linear-gradient(135deg, #fdf8fa, #f9f6fb);
+    border: 1px dashed #e6d4db;
+    border-radius: 12px;
+    font-size: 0.8rem;
+    line-height: 1.5;
     text-align: center;
 }
 
@@ -294,26 +402,27 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 17px;
+    gap: 8px;
+    margin-top: 10px;
 }
 
 .monthly-scheduling .status-pill {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     width: fit-content;
-    padding: 7px 11px;
+    padding: 5px 11px;
     border: 1px solid transparent;
     border-radius: 999px;
-    font-size: 0.76rem;
+    font-size: 0.72rem;
     font-weight: 750;
+    letter-spacing: 0.02em;
     white-space: nowrap;
 }
 
 .monthly-scheduling .status-active {
-    color: #637d5d;
+    color: #5f7a5b;
     background: var(--ms-sage-light);
     border-color: #dce7d7;
 }
@@ -336,24 +445,23 @@
 
 .monthly-scheduling .month-create-row {
     display: grid;
-    grid-template-columns: minmax(140px, 1fr) minmax(110px, 0.7fr) auto;
+    grid-template-columns: minmax(130px, 1fr) minmax(100px, 0.7fr) auto;
     align-items: center;
-    gap: 10px;
-    margin-top: 22px;
-    padding-top: 20px;
-    border-top: 1px solid var(--ms-border);
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px dashed #e8d9df;
 }
 
 /* =========================================================
    FROZEN DATES
-   Row: date | time | note | button
 ========================================================= */
 
 .monthly-scheduling .date-add-row {
     display: grid;
-    grid-template-columns: 190px 150px minmax(200px, 1fr) auto;
+    grid-template-columns: 170px 130px minmax(180px, 1fr) auto;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
 }
 
 .monthly-scheduling .date-add-row input,
@@ -365,27 +473,29 @@
 .monthly-scheduling .date-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 9px;
-    margin-top: 16px;
+    gap: 6px;
+    margin-top: 10px;
 }
 
 .monthly-scheduling .date-chip {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    min-height: 34px;
-    padding: 7px 11px;
+    gap: 6px;
+    min-height: 28px;
+    padding: 4px 11px;
     color: var(--ms-rose);
-    background: var(--ms-rose-light);
+    background: linear-gradient(135deg, #fbf1f4, #f6f0f8);
     border: 1px solid var(--ms-rose-border);
-    border-radius: 9px;
-    font-size: 0.8rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
     font-weight: 700;
-    transition: background 0.2s ease;
+    transition: background 0.25s ease, transform 0.25s var(--ms-ease), box-shadow 0.25s ease;
 }
 
 .monthly-scheduling .date-chip:hover:not(:disabled) {
-    background: #f1e2e7;
+    background: #f6e6ec;
+    box-shadow: 0 4px 10px rgba(145, 106, 121, 0.12);
+    transform: translateY(-1px);
 }
 
 /* =========================================================
@@ -395,58 +505,88 @@
 .monthly-scheduling .schedule-summary-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 15px;
-    margin-bottom: 20px;
+    gap: 10px;
+    margin-bottom: 12px;
 }
 
 .monthly-scheduling .summary-card {
+    position: relative;
     display: grid;
-    grid-template-columns: 38px 1fr;
+    grid-template-columns: 34px 1fr;
     align-items: center;
-    column-gap: 11px;
-    row-gap: 3px;
+    column-gap: 10px;
+    row-gap: 0;
     min-width: 0;
-    padding: 18px;
-    background: var(--ms-surface);
+    padding: 11px 13px;
+    overflow: hidden;
+    background: var(--ms-glass);
     border: 1px solid var(--ms-border);
-    border-radius: 15px;
+    border-radius: 16px;
     box-shadow: var(--ms-shadow);
+    transition: transform 0.3s var(--ms-ease), box-shadow 0.3s ease;
+}
+
+.monthly-scheduling .summary-card::after {
+    content: "";
+    position: absolute;
+    right: -30px;
+    bottom: -40px;
+    width: 100px;
+    height: 100px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(241, 211, 221, 0.45), transparent 70%);
+    pointer-events: none;
+}
+
+.monthly-scheduling .summary-card:nth-child(2)::after {
+    background: radial-gradient(circle, rgba(220, 232, 214, 0.55), transparent 70%);
+}
+
+.monthly-scheduling .summary-card:nth-child(3)::after {
+    background: radial-gradient(circle, rgba(251, 234, 222, 0.75), transparent 70%);
+}
+
+.monthly-scheduling .summary-card:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--ms-shadow-hover);
 }
 
 .monthly-scheduling .summary-card > svg {
     grid-row: span 2;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     padding: 8px;
     color: var(--ms-rose);
     background: var(--ms-rose-light);
-    border-radius: 10px;
+    border: 1px solid var(--ms-rose-border);
+    border-radius: 11px;
 }
 
 .monthly-scheduling .summary-card:nth-child(2) > svg {
     color: var(--ms-sage);
     background: var(--ms-sage-light);
+    border-color: #dce7d7;
 }
 
 .monthly-scheduling .summary-card:nth-child(3) > svg {
     color: var(--ms-peach);
     background: var(--ms-peach-light);
+    border-color: #f0dfd1;
 }
 
 .monthly-scheduling .summary-card span {
     color: var(--ms-muted);
-    font-size: 0.78rem;
-    line-height: 1.4;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.3;
 }
 
 .monthly-scheduling .summary-card strong {
-    color: var(--ms-text);
-    font-size: 1.45rem;
-    font-weight: 800;
-    line-height: 1.2;
+    color: var(--ms-ink);
+    font-family: var(--ms-serif);
+    font-size: 1.35rem;
+    font-weight: 600;
+    line-height: 1.1;
 }
 
 /* =========================================================
@@ -455,103 +595,144 @@
 
 .monthly-scheduling .progress-track {
     width: 100%;
-    height: 11px;
+    height: 8px;
     overflow: hidden;
-    background: #f1ece9;
+    background: #f5eef1;
     border-radius: 999px;
+    box-shadow: inset 0 1px 2px rgba(95, 68, 81, 0.08);
 }
 
 .monthly-scheduling .progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, #805a68, #b17b8a);
+    background: linear-gradient(90deg, #dab7c3, #a77c8c, #8c718d);
     border-radius: inherit;
-    transition: width 0.35s ease;
+    box-shadow: 0 0 10px rgba(167, 124, 140, 0.3);
+    transition: width 0.6s var(--ms-ease);
 }
 
 /* =========================================================
    CALENDAR
+   Clean month grid: light weekday labels, soft day cells,
+   round date numbers, small tinted event chips.
 ========================================================= */
 
 .monthly-scheduling .cal-grid-wrap {
     width: 100%;
     overflow-x: auto;
-    padding-bottom: 5px;
+    padding: 14px;
+    background: #fff;
+    border: 1px solid var(--ms-border);
+    border-radius: 20px;
+    box-shadow: 0 4px 18px rgba(95, 68, 81, 0.04);
 }
 
 .monthly-scheduling .cal-grid {
     display: grid;
-    grid-template-columns: repeat(7, minmax(105px, 1fr));
-    min-width: 760px;
+    grid-template-columns: repeat(7, minmax(104px, 1fr));
+    min-width: 730px;
     gap: 7px;
 }
 
+/* weekday labels: plain, light, spaced (no boxes) */
 .monthly-scheduling .cal-head {
-    padding: 11px 5px;
-    color: var(--ms-rose);
-    background: var(--ms-rose-light);
-    border: 1px solid var(--ms-rose-border);
-    border-radius: 9px;
-    font-size: 0.77rem;
-    font-weight: 800;
+    padding: 4px 4px 10px;
+    color: #a89aa0;
+    background: none;
+    border: none;
+    border-radius: 0;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
     text-align: center;
+    text-transform: uppercase;
 }
 
 .monthly-scheduling .cal-cell {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    min-height: 130px;
-    padding: 9px;
+    min-height: 112px;
+    padding: 9px 10px;
     color: var(--ms-text);
-    background: var(--ms-bg);
-    border: 1px solid var(--ms-border);
-    border-radius: 10px;
+    background: #fff;
+    border: 1px solid #f4ecef;
+    border-radius: 14px;
     text-align: left;
     transition:
-        border-color 0.18s ease,
-        background 0.18s ease,
-        box-shadow 0.18s ease;
+        border-color 0.25s ease,
+        background 0.25s ease,
+        box-shadow 0.3s ease,
+        transform 0.3s var(--ms-ease);
 }
 
-/* Calendar cells are clickable divs (they contain note buttons) */
 .monthly-scheduling .cal-cell:not(.cal-empty) {
     cursor: pointer;
 }
 
 .monthly-scheduling .cal-cell:not(.cal-empty):not(.cal-selected):hover {
-    background: #fcf7f8;
-    border-color: #d9c2ca;
+    background: #fdf8fa;
+    border-color: #e6cdd6;
+    box-shadow: 0 10px 22px rgba(95, 68, 81, 0.09);
+    transform: translateY(-2px);
 }
 
 .monthly-scheduling .cal-empty {
-    min-height: 75px;
-    background: #faf9f7;
-    border-style: dashed;
-    opacity: 0.65;
+    min-height: 48px;
+    background: transparent;
+    border-color: transparent;
 }
 
 .monthly-scheduling .cal-selected {
-    background: var(--ms-rose-light);
-    border: 2px solid #b17b8a;
-    box-shadow: 0 0 0 2px rgba(177, 123, 138, 0.08);
+    background: linear-gradient(160deg, #fbf1f4, #f5f0f9);
+    border-color: #b27e90;
+    box-shadow: 0 0 0 3px rgba(178, 126, 144, 0.13);
 }
 
 .monthly-scheduling .cal-frozen {
-    background: #f8f5f0;
+    background: #f8f6fb;
+    border-color: #ece6f3;
 }
 
 .monthly-scheduling .cal-date-row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 4px;
-    margin-bottom: 9px;
+    margin-bottom: 7px;
 }
 
+/* round date number */
 .monthly-scheduling .cal-date {
-    color: var(--ms-text);
-    font-size: 0.91rem;
-    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 27px;
+    height: 27px;
+    padding: 0 7px;
+    color: var(--ms-ink);
+    border-radius: 999px;
+    font-family: var(--ms-serif);
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1;
+}
+
+/* Sundays get a rose number */
+.monthly-scheduling .cal-cell:nth-child(7n) .cal-date {
+    color: var(--ms-rose-accent);
+}
+
+.monthly-scheduling .cal-selected .cal-date {
+    color: var(--ms-rose-deep);
+    background: rgba(178, 126, 144, 0.15);
+}
+
+/* today = filled circle */
+.monthly-scheduling .cal-today .cal-date,
+.monthly-scheduling .cal-today:nth-child(7n) .cal-date {
+    color: #fff;
+    background: var(--ms-rose);
+    box-shadow: 0 4px 10px rgba(145, 106, 121, 0.3);
 }
 
 .monthly-scheduling .cal-badges {
@@ -564,17 +745,17 @@
 .monthly-scheduling .cal-badge {
     display: inline-flex;
     align-items: center;
-    padding: 3px 5px;
+    padding: 2px 7px;
     color: var(--ms-rose);
     background: var(--ms-rose-light);
-    border-radius: 5px;
-    font-size: 0.59rem;
+    border-radius: 999px;
+    font-size: 0.6rem;
     font-weight: 800;
     line-height: 1.2;
 }
 
 .monthly-scheduling .cal-badge-ok {
-    color: #627c5d;
+    color: #5f7a5b;
     background: var(--ms-sage-light);
 }
 
@@ -586,7 +767,7 @@
 .monthly-scheduling .cal-lines {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
     min-width: 0;
 }
 
@@ -597,28 +778,56 @@
     min-width: 0;
 }
 
+/* time label with a faint rule, like an agenda */
 .monthly-scheduling .cal-time {
-    color: var(--ms-rose);
-    font-size: 0.66rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ms-rose-accent);
+    font-size: 0.6rem;
     font-weight: 800;
+    letter-spacing: 0.08em;
 }
 
+.monthly-scheduling .cal-time::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: #f0e3e8;
+}
+
+/* event chips */
 .monthly-scheduling .cal-line {
     display: block;
     overflow: hidden;
-    color: #71656a;
-    font-size: 0.65rem;
-    line-height: 1.4;
+    padding: 2px 7px;
+    color: #6f6368;
+    background: #fbf7f9;
+    border-left: 2px solid #e3c6d0;
+    border-radius: 6px;
+    font-size: 0.64rem;
+    line-height: 1.45;
     text-overflow: ellipsis;
     overflow-wrap: anywhere;
 }
 
 .monthly-scheduling .cal-line b {
-    color: var(--ms-text);
+    margin-right: 2px;
+    color: var(--ms-ink);
+    font-weight: 700;
 }
 
 .monthly-scheduling .cal-line-empty {
     color: var(--ms-danger);
+    background: var(--ms-danger-light);
+    border-left-color: #e0a9ac;
+}
+
+.monthly-scheduling .cal-line-frozen {
+    color: var(--ms-lavender);
+    background: var(--ms-lavender-light);
+    border-left-color: #c3b2d4;
+    font-weight: 600;
 }
 
 /* =========================================================
@@ -628,61 +837,69 @@
 .monthly-scheduling .calendar-mass-list {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
 }
 
 .monthly-scheduling .calendar-assignment {
     min-width: 0;
-    padding: 16px;
-    background: var(--ms-cream);
+    padding: 11px 13px;
+    background: linear-gradient(160deg, #fdf9fb, #faf7fc);
     border: 1px solid var(--ms-border);
-    border-radius: 13px;
+    border-radius: 14px;
+    transition: border-color 0.25s ease, box-shadow 0.3s ease;
+}
+
+.monthly-scheduling .calendar-assignment:hover {
+    border-color: var(--ms-rose-border);
+    box-shadow: 0 6px 16px rgba(95, 68, 81, 0.06);
 }
 
 .monthly-scheduling .calendar-assignment-main {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 16px;
+    gap: 10px;
 }
 
 .monthly-scheduling .calendar-assignment-time {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    min-width: 95px;
+    gap: 1px;
+    min-width: 80px;
 }
 
 .monthly-scheduling .calendar-assignment-time strong {
     color: var(--ms-rose);
-    font-size: 0.94rem;
+    font-family: var(--ms-serif);
+    font-size: 0.95rem;
+    font-weight: 600;
 }
 
 .monthly-scheduling .calendar-assignment-time span,
 .monthly-scheduling .calendar-assignment-info > span {
     color: var(--ms-muted);
-    font-size: 0.77rem;
+    font-size: 0.73rem;
 }
 
 .monthly-scheduling .calendar-assignment-info {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 5px;
-    min-width: 150px;
+    gap: 2px;
+    min-width: 130px;
 }
 
 .monthly-scheduling .calendar-assignment-info > strong {
-    color: var(--ms-text);
-    font-size: 0.9rem;
+    color: var(--ms-ink);
+    font-size: 0.86rem;
 }
 
 .monthly-scheduling .calendar-assignment-info .assignment-lector,
 .monthly-scheduling .calendar-assignment-info .assignment-unfilled {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 0.82rem;
+    gap: 5px;
+    font-size: 0.78rem;
     font-weight: 650;
 }
 
@@ -698,21 +915,22 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 14px;
-    padding-top: 12px;
-    border-top: 1px solid var(--ms-border);
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #eadde2;
 }
 
 .monthly-scheduling .calendar-assignment-actions .field-hint {
     display: inline-flex;
     width: auto;
-    margin: 0 5px 0 0;
-    padding: 5px 8px;
+    margin: 0 4px 0 0;
+    padding: 3px 9px;
     color: var(--ms-lavender);
     background: var(--ms-lavender-light);
-    border-radius: 6px;
-    font-size: 0.7rem;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 700;
 }
 
 /* =========================================================
@@ -720,30 +938,33 @@
 ========================================================= */
 
 .monthly-scheduling .manual-editor {
-    margin-top: 14px;
-    padding: 17px;
+    margin-top: 9px;
+    padding: 12px 13px;
     background: #fff;
     border: 1px solid var(--ms-rose-border);
-    border-radius: 12px;
+    border-radius: 14px;
+    box-shadow: 0 6px 18px rgba(95, 68, 81, 0.05);
+    animation: ms-rise 0.25s var(--ms-ease);
 }
 
 .monthly-scheduling .manual-editor h4 {
-    margin: 0 0 14px;
+    margin: 0 0 8px;
     color: var(--ms-rose);
-    font-size: 0.92rem;
-    font-weight: 750;
+    font-family: var(--ms-serif);
+    font-size: 0.95rem;
+    font-weight: 600;
 }
 
 .monthly-scheduling .manual-editor label {
     display: block;
-    margin-bottom: 7px;
+    margin: 8px 0 4px;
     color: var(--ms-text);
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-weight: 700;
 }
 
 .monthly-scheduling .manual-editor .form-select {
-    max-width: 440px;
+    max-width: 420px;
 }
 
 .monthly-scheduling .manual-editor textarea.form-select {
@@ -761,50 +982,54 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    background: rgba(81, 66, 72, 0.45);
-    backdrop-filter: blur(2px);
-    animation: ms-fade-in 0.15s ease;
+    padding: 14px;
+    background:
+        radial-gradient(50% 50% at 15% 10%, rgba(243, 215, 224, 0.45), transparent 70%),
+        radial-gradient(50% 50% at 90% 90%, rgba(226, 222, 244, 0.45), transparent 70%),
+        rgba(64, 56, 60, 0.45);
+    backdrop-filter: blur(5px);
+    animation: ms-fade-in 0.2s ease;
 }
 
 .monthly-scheduling .day-modal {
     display: flex;
     flex-direction: column;
     width: 100%;
-    max-width: 540px;
-    max-height: 78vh;
-    background: var(--ms-surface);
-    border: 1px solid var(--ms-border);
-    border-radius: 17px;
-    box-shadow: 0 20px 60px rgba(81, 66, 72, 0.25);
+    max-width: 480px;
+    max-height: 82vh;
+    background: rgba(255, 255, 255, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 22px;
+    box-shadow: 0 24px 60px rgba(80, 56, 68, 0.26);
     overflow: hidden;
-    animation: ms-pop-in 0.18s ease;
+    animation: ms-pop-in 0.28s var(--ms-ease);
 }
 
 .monthly-scheduling .day-modal-header {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
-    padding: 20px 23px;
-    background: var(--ms-surface);
-    border-bottom: 1px solid var(--ms-border);
+    gap: 12px;
+    padding: 14px 18px;
+    background: linear-gradient(135deg, #fbf1f4, #f6f1fa);
+    border-bottom: 1px solid var(--ms-rose-border);
     flex-shrink: 0;
 }
 
 .monthly-scheduling .day-modal-header h2 {
     margin: 0;
-    color: var(--ms-text);
-    font-size: 1.08rem;
-    font-weight: 750;
-    line-height: 1.4;
+    color: var(--ms-ink);
+    font-family: var(--ms-serif);
+    font-size: 1.1rem;
+    font-weight: 600;
+    line-height: 1.3;
 }
 
 .monthly-scheduling .day-modal-header p {
-    margin: 5px 0 0;
+    margin: 2px 0 0;
     color: var(--ms-muted);
-    font-size: 0.84rem;
-    line-height: 1.55;
+    font-size: 0.75rem;
+    line-height: 1.45;
 }
 
 .monthly-scheduling .day-modal-body {
@@ -812,8 +1037,8 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 20px 23px 23px;
+    gap: 9px;
+    padding: 14px 18px 18px;
     overflow-y: auto;
 }
 
@@ -823,20 +1048,44 @@
     margin: 0;
 }
 
+.monthly-scheduling .day-modal-body::-webkit-scrollbar,
+.monthly-scheduling .cal-grid-wrap::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.monthly-scheduling .day-modal-body::-webkit-scrollbar-thumb,
+.monthly-scheduling .cal-grid-wrap::-webkit-scrollbar-thumb {
+    background: #e6d3da;
+    border-radius: 999px;
+}
+
 @keyframes ms-fade-in {
     from { opacity: 0; }
     to   { opacity: 1; }
 }
 
 @keyframes ms-pop-in {
-    from { opacity: 0; transform: translateY(10px) scale(0.98); }
+    from { opacity: 0; transform: translateY(12px) scale(0.97); }
     to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ms-rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .monthly-scheduling .day-modal-overlay,
-    .monthly-scheduling .day-modal {
+    .monthly-scheduling .day-modal,
+    .monthly-scheduling .manual-editor,
+    .monthly-scheduling .notice-error,
+    .monthly-scheduling .notice-success {
         animation: none;
+    }
+
+    .monthly-scheduling * {
+        transition-duration: 0.01ms !important;
     }
 }
 
@@ -852,44 +1101,50 @@
    SPECIAL TEXT / SUNDAY NOTES
 ========================================================= */
 
-.cal-line-special {
+.monthly-scheduling .cal-line-special {
     font-weight: 700;
     text-align: center;
-    color: #263b59;
+    color: var(--ms-lavender);
 }
 
-.sunday-frozen-label {
+.monthly-scheduling .sunday-frozen-label {
     display: inline-block;
-    margin-left: 5px;
-    padding: 2px 5px;
-    border-radius: 4px;
-    background: #e8edf5;
-    color: #40536d;
+    margin-left: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--ms-lavender-light);
+    color: var(--ms-lavender);
     font-size: 10px;
-    font-weight: 600;
+    font-weight: 700;
 }
 
-.sunday-slot-note-button {
+.monthly-scheduling .sunday-slot-note-button {
     display: flex;
     flex-direction: column;
     width: 100%;
+    margin: 1px 0;
+    padding: 4px 8px;
     text-align: left;
     cursor: pointer;
-    border: 1px solid #d8e2f0;
-    border-radius: 6px;
-    padding: 4px 6px;
-    margin: 3px 0;
-    background: #f1f6ff;
-    color: #23436b;
+    color: #6b5470;
+    background: linear-gradient(135deg, #f7f2fb, #fbf1f6);
+    border: 1px solid #e8dcee;
+    border-radius: 9px;
     font: inherit;
+    transition: background 0.25s ease, border-color 0.25s ease, transform 0.25s var(--ms-ease);
 }
 
-.sunday-slot-note-button:hover {
-    background: #e5efff;
-    border-color: #91add3;
+.monthly-scheduling .sunday-slot-note-button:hover {
+    background: linear-gradient(135deg, #f1e9f8, #f9e8ef);
+    border-color: #c9aed2;
+    transform: translateY(-1px);
 }
 
-.sunday-slot-note-button span {
+.monthly-scheduling .sunday-slot-note-button b {
+    color: var(--ms-rose);
+}
+
+.monthly-scheduling .sunday-slot-note-button span {
     overflow-wrap: anywhere;
     font-size: 0.85em;
 }
@@ -900,19 +1155,18 @@
 
 @media (max-width: 900px) {
     .monthly-scheduling .content-card {
-        padding: 19px;
+        padding: 14px;
     }
 
     .monthly-scheduling .cal-grid {
-        grid-template-columns: repeat(7, minmax(100px, 1fr));
-        min-width: 720px;
+        grid-template-columns: repeat(7, minmax(98px, 1fr));
+        min-width: 700px;
     }
 
     .monthly-scheduling .cal-cell {
-        min-height: 115px;
+        min-height: 100px;
     }
 
-    /* Frozen-date row: date + time on top, note and button below */
     .monthly-scheduling .date-add-row {
         grid-template-columns: 1fr 1fr;
     }
@@ -931,7 +1185,7 @@
     .monthly-scheduling .page-heading-row {
         flex-direction: column;
         align-items: stretch;
-        gap: 15px;
+        gap: 10px;
     }
 
     .monthly-scheduling .page-heading-row > button {
@@ -939,14 +1193,14 @@
     }
 
     .monthly-scheduling .content-card {
-        padding: 16px;
-        margin-bottom: 15px;
-        border-radius: 14px;
+        padding: 12px;
+        margin-bottom: 10px;
+        border-radius: 16px;
     }
 
     .monthly-scheduling .section-heading {
-        gap: 10px;
-        margin-bottom: 16px;
+        gap: 8px;
+        margin-bottom: 10px;
     }
 
     .monthly-scheduling .section-heading h2 {
@@ -954,7 +1208,13 @@
     }
 
     .monthly-scheduling .section-heading p {
-        font-size: 0.8rem;
+        font-size: 0.74rem;
+    }
+
+    .monthly-scheduling .soft-icon {
+        width: 30px;
+        height: 30px;
+        padding: 7px;
     }
 
     .monthly-scheduling .month-create-row {
@@ -968,11 +1228,7 @@
 
     .monthly-scheduling .schedule-summary-grid {
         grid-template-columns: 1fr;
-        gap: 10px;
-    }
-
-    .monthly-scheduling .summary-card {
-        padding: 14px;
+        gap: 8px;
     }
 
     .monthly-scheduling .date-add-row {
@@ -993,15 +1249,15 @@
 
     .monthly-scheduling .calendar-assignment-main {
         align-items: flex-start;
-        gap: 12px;
+        gap: 8px;
     }
 
     .monthly-scheduling .calendar-assignment-time {
-        min-width: 85px;
+        min-width: 75px;
     }
 
     .monthly-scheduling .calendar-assignment-info {
-        min-width: 120px;
+        min-width: 110px;
     }
 
     .monthly-scheduling .calendar-assignment-main > .status-pill {
@@ -1021,13 +1277,13 @@
     .monthly-scheduling .day-modal {
         max-width: 100%;
         max-height: 92vh;
-        border-radius: 17px 17px 0 0;
+        border-radius: 22px 22px 0 0;
     }
 
     .monthly-scheduling .day-modal-header,
     .monthly-scheduling .day-modal-body {
-        padding-left: 16px;
-        padding-right: 16px;
+        padding-left: 14px;
+        padding-right: 14px;
     }
 }
 
@@ -1037,22 +1293,22 @@
 
 @media (max-width: 420px) {
     .monthly-scheduling .page-title {
-        font-size: 1.55rem;
+        font-size: 1.4rem;
     }
 
     .monthly-scheduling .page-description {
-        font-size: 0.84rem;
+        font-size: 0.78rem;
     }
 
     .monthly-scheduling .content-card {
-        padding: 13px;
+        padding: 10px;
     }
 
     .monthly-scheduling .primary-button,
     .monthly-scheduling .secondary-button {
-        min-height: 39px;
-        padding: 9px 11px;
-        font-size: 0.78rem;
+        min-height: 34px;
+        padding: 6px 11px;
+        font-size: 0.76rem;
     }
 
     .monthly-scheduling .month-create-row {
@@ -1064,7 +1320,7 @@
     }
 
     .monthly-scheduling .calendar-assignment {
-        padding: 12px;
+        padding: 10px;
     }
 
     .monthly-scheduling .calendar-assignment-main {
@@ -1084,3 +1340,727 @@
         width: 100%;
     }
 }
+
+/* =========================================================
+   TOP ROW — Select Monthly Form + Step 1 side by side
+   (a lone card, before the form is closed, fills the row)
+========================================================= */
+
+.monthly-scheduling .top-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    align-items: stretch;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.monthly-scheduling .top-row > .content-card {
+    margin-bottom: 0;
+}
+
+/* half-width card: stack the frozen-date inputs in two columns */
+.monthly-scheduling .top-row .date-add-row {
+    grid-template-columns: 1fr 1fr;
+}
+
+.monthly-scheduling .top-row .date-add-row input[type="text"],
+.monthly-scheduling .top-row .date-add-row button {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 900px) {
+    .monthly-scheduling .top-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 650px) {
+    .monthly-scheduling .top-row {
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+
+    .monthly-scheduling .top-row .date-add-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* =========================================================
+   CALENDAR POLISH
+   More air between the outer panel and the day cells,
+   even number sizes, invisible leading/trailing blanks,
+   and properly sized Sunday note buttons.
+========================================================= */
+
+.monthly-scheduling .cal-grid-wrap {
+    padding: 26px 24px 24px;
+    background:
+        radial-gradient(60% 40% at 0% 0%, rgba(243, 215, 224, 0.28), transparent 70%),
+        radial-gradient(50% 40% at 100% 100%, rgba(226, 222, 244, 0.28), transparent 70%),
+        #fff;
+    border-radius: 24px;
+}
+
+.monthly-scheduling .cal-grid {
+    gap: 8px;
+}
+
+.monthly-scheduling .cal-head {
+    padding: 0 4px 12px;
+}
+
+/* blank days before the 1st / after the last: no box at all */
+.monthly-scheduling .cal-empty {
+    visibility: hidden;
+    min-height: 0;
+}
+
+/* lining numerals so 6, 13, 20 match the other dates */
+.monthly-scheduling .cal-date {
+    font-variant-numeric: lining-nums;
+}
+
+/* Sunday note buttons: match the chip size of other lines */
+.monthly-scheduling .sunday-slot-note-button {
+    gap: 1px;
+    font-size: 0.66rem;
+    line-height: 1.4;
+}
+
+.monthly-scheduling .sunday-slot-note-button b {
+    font-size: 0.68rem;
+    letter-spacing: 0.02em;
+}
+
+@media (max-width: 900px) {
+    .monthly-scheduling .cal-grid-wrap {
+        padding: 20px 16px 16px;
+    }
+}
+
+@media (max-width: 650px) {
+    .monthly-scheduling .cal-grid-wrap {
+        padding: 14px 10px 10px;
+        border-radius: 18px;
+    }
+}
+
+/* Remove the grey outline around the calendar panel */
+.monthly-scheduling .cal-grid-wrap {
+    border: none;
+    box-shadow: none;
+    outline: none;
+}
+
+/* Remove the grey L-shaped line (top + left edge of the grid).
+   Forced, in case another stylesheet also styles .cal-grid. */
+.monthly-scheduling .cal-grid,
+.monthly-scheduling .cal-grid-wrap,
+.monthly-scheduling .cal-head,
+.monthly-scheduling .cal-empty {
+    border: 0 !important;
+    outline: 0 !important;
+    box-shadow: none !important;
+}
+
+.monthly-scheduling .cal-grid,
+.monthly-scheduling .cal-head,
+.monthly-scheduling .cal-empty {
+    background: none !important;
+}
+
+.monthly-scheduling .cal-grid::before,
+.monthly-scheduling .cal-grid::after,
+.monthly-scheduling .cal-head::before,
+.monthly-scheduling .cal-head::after {
+    content: none !important;
+}
+
+/* Remove the coloured glow band behind the page title
+   so the page keeps the admin layout's own background. */
+.monthly-scheduling .page-heading-row::before {
+    content: none !important;
+    display: none !important;
+}
+
+/* =========================================================
+   PREMIUM POLISH
+   Crisp white cards, layered shadows, no colour smudges,
+   readable type sizes, aligned inputs, clean calendar.
+========================================================= */
+
+.monthly-scheduling {
+    --ms-border: #efe6ea;
+    --ms-shadow: 0 1px 2px rgba(95, 68, 81, 0.05), 0 10px 30px rgba(95, 68, 81, 0.06);
+    --ms-shadow-hover: 0 1px 2px rgba(95, 68, 81, 0.06), 0 16px 40px rgba(95, 68, 81, 0.1);
+    font-size: 0.95rem;
+}
+
+/* ---- cards: solid white, no corner smudges ---- */
+.monthly-scheduling .content-card {
+    padding: 22px;
+    margin-bottom: 16px;
+    background: #fff;
+    border: 1px solid var(--ms-border);
+    border-radius: 20px;
+    box-shadow: var(--ms-shadow);
+    backdrop-filter: none;
+}
+
+.monthly-scheduling .content-card::before,
+.monthly-scheduling .summary-card::after {
+    display: none;
+}
+
+.monthly-scheduling .content-card:hover {
+    border-color: var(--ms-border);
+    box-shadow: var(--ms-shadow);
+}
+
+.monthly-scheduling .section-heading {
+    margin-bottom: 16px;
+}
+
+.monthly-scheduling .section-heading h2 {
+    font-size: 1.2rem;
+}
+
+.monthly-scheduling .section-heading p {
+    font-size: 0.84rem;
+    line-height: 1.55;
+}
+
+/* locked step: dimmed but still crisp (overrides inline opacity) */
+.monthly-scheduling .content-card[style*="opacity"] {
+    opacity: 0.72 !important;
+}
+
+/* ---- page title ---- */
+.monthly-scheduling .page-title {
+    font-size: clamp(1.7rem, 3vw, 2.1rem);
+}
+
+.monthly-scheduling .page-description {
+    font-size: 0.9rem;
+}
+
+.monthly-scheduling .page-heading-row {
+    margin-bottom: 20px;
+}
+
+/* ---- readable small text ---- */
+.monthly-scheduling .field-hint {
+    font-size: 0.8rem;
+    margin-top: 10px;
+}
+
+.monthly-scheduling .form-select,
+.monthly-scheduling input[type="date"],
+.monthly-scheduling input[type="number"],
+.monthly-scheduling .date-add-row input {
+    min-height: 42px;
+    font-size: 0.9rem;
+    border-radius: 12px;
+}
+
+.monthly-scheduling .primary-button,
+.monthly-scheduling .secondary-button {
+    min-height: 40px;
+    padding: 8px 18px;
+    font-size: 0.85rem;
+}
+
+/* ---- top row: equal cards, bottom-aligned month creator ---- */
+.monthly-scheduling .top-row {
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.monthly-scheduling .top-row > .content-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.monthly-scheduling .top-row > .content-card > .month-create-row {
+    margin-top: auto;
+}
+
+.monthly-scheduling .top-row > .content-card > .field-hint + .month-create-row {
+    margin-top: auto;
+}
+
+/* ---- frozen date form: tidy aligned grid ---- */
+.monthly-scheduling .top-row .date-add-row {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.monthly-scheduling .top-row .date-add-row input[type="date"],
+.monthly-scheduling .top-row .date-add-row select {
+    grid-column: span 3;
+}
+
+.monthly-scheduling .top-row .date-add-row input[type="text"] {
+    grid-column: span 4;
+}
+
+.monthly-scheduling .top-row .date-add-row button {
+    grid-column: span 2;
+    width: 100%;
+}
+
+/* ---- summary cards ---- */
+.monthly-scheduling .schedule-summary-grid {
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.monthly-scheduling .summary-card {
+    padding: 16px 18px;
+    background: #fff;
+    border-radius: 18px;
+    backdrop-filter: none;
+}
+
+.monthly-scheduling .summary-card:hover {
+    transform: none;
+    box-shadow: var(--ms-shadow);
+}
+
+.monthly-scheduling .summary-card span {
+    font-size: 0.78rem;
+}
+
+.monthly-scheduling .summary-card strong {
+    font-size: 1.6rem;
+}
+
+/* ---- calendar: plain, airy, no colour wash ---- */
+.monthly-scheduling .cal-grid-wrap {
+    padding: 22px 20px 20px;
+    background: #fff !important;
+    border-radius: 18px;
+}
+
+.monthly-scheduling .cal-grid {
+    gap: 8px;
+}
+
+.monthly-scheduling .cal-head {
+    font-size: 0.7rem;
+    color: #a6989e;
+    padding-bottom: 12px;
+}
+
+.monthly-scheduling .cal-cell {
+    min-height: 122px;
+    padding: 10px 11px;
+    background: #fff;
+    border: 1px solid #f2eaee;
+    border-radius: 14px;
+}
+
+.monthly-scheduling .cal-cell:not(.cal-empty):not(.cal-selected):hover {
+    background: #fff;
+    border-color: #e4cdd6;
+    box-shadow: 0 8px 20px rgba(95, 68, 81, 0.08);
+}
+
+.monthly-scheduling .cal-date {
+    font-size: 0.95rem;
+}
+
+.monthly-scheduling .cal-time {
+    font-size: 0.64rem;
+}
+
+.monthly-scheduling .cal-line {
+    padding: 3px 8px;
+    font-size: 0.68rem;
+    background: #faf6f8;
+    border-left: 2px solid #e6cdd6;
+}
+
+.monthly-scheduling .sunday-slot-note-button {
+    font-size: 0.68rem;
+    padding: 5px 9px;
+}
+
+/* ---- progress bar ---- */
+.monthly-scheduling .progress-track {
+    height: 10px;
+}
+
+/* ---- mobile ---- */
+@media (max-width: 900px) {
+    .monthly-scheduling .content-card {
+        padding: 18px;
+    }
+}
+
+@media (max-width: 650px) {
+    .monthly-scheduling .content-card {
+        padding: 14px;
+        margin-bottom: 12px;
+    }
+
+    .monthly-scheduling .top-row .date-add-row {
+        grid-template-columns: 1fr;
+    }
+
+    .monthly-scheduling .top-row .date-add-row input[type="date"],
+    .monthly-scheduling .top-row .date-add-row select,
+    .monthly-scheduling .top-row .date-add-row input[type="text"],
+    .monthly-scheduling .top-row .date-add-row button {
+        grid-column: 1 / -1;
+    }
+}
+
+/* ==========================================
+   CHURCHBUDDY — MONTHLY SCHEDULING POLISH
+   ========================================== */
+
+.monthly-scheduling {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 34px 42px;
+  color: var(--cb-heading, #40383C);
+  font-family: var(--cb-font-sans, "DM Sans"), sans-serif;
+}
+
+/* Page heading */
+.monthly-scheduling .page-heading-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 30px;
+}
+
+.monthly-scheduling .eyebrow {
+  color: var(--cb-accent, #916A79);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.2px;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+
+.monthly-scheduling .page-title {
+  font-family: var(--cb-font-serif, "Playfair Display"), serif;
+  font-size: clamp(30px, 3vw, 42px);
+  line-height: 1.15;
+  font-weight: 600;
+  color: #403038;
+  margin: 0 0 10px;
+}
+
+.monthly-scheduling .page-description {
+  color: #82787B;
+  font-size: 14px;
+  line-height: 1.7;
+  max-width: 650px;
+}
+
+/* Main cards */
+.monthly-scheduling .content-card {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #F0E4E9;
+  border-radius: 22px;
+  padding: 26px;
+  box-shadow: 0 8px 28px rgba(110, 73, 91, 0.055);
+  transition: box-shadow 0.25s ease, transform 0.25s ease;
+  margin-bottom: 24px;
+}
+
+.monthly-scheduling .content-card:hover {
+  box-shadow: 0 12px 34px rgba(110, 73, 91, 0.09);
+}
+
+.monthly-scheduling .section-heading {
+  color: #493640;
+  font-family: var(--cb-font-serif, "Playfair Display"), serif;
+  font-size: 21px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+/* Inputs */
+.monthly-scheduling .form-select,
+.monthly-scheduling .schedule-select,
+.monthly-scheduling input,
+.monthly-scheduling textarea {
+  min-height: 44px;
+  border: 1px solid #EDE1E7;
+  border-radius: 12px;
+  background: #FFFEFF;
+  color: #493D44;
+  padding: 10px 14px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.monthly-scheduling .form-select:focus,
+.monthly-scheduling .schedule-select:focus,
+.monthly-scheduling input:focus,
+.monthly-scheduling textarea:focus {
+  outline: none;
+  border-color: #C394A3;
+  box-shadow: 0 0 0 3px rgba(195, 148, 163, 0.14);
+}
+
+/* Buttons */
+.monthly-scheduling .primary-button,
+.monthly-scheduling .secondary-button {
+  min-height: 42px;
+  border-radius: 999px;
+  padding: 10px 20px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.monthly-scheduling .primary-button {
+  background: linear-gradient(135deg, #A9788B, #80586C);
+  color: white;
+  border: 0;
+  box-shadow: 0 5px 14px rgba(128, 88, 108, 0.16);
+}
+
+.monthly-scheduling .primary-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(128, 88, 108, 0.22);
+}
+
+.monthly-scheduling .secondary-button {
+  background: white;
+  color: #795665;
+  border: 1px solid #EADCE3;
+}
+
+.monthly-scheduling .secondary-button:hover {
+  background: #FBF1F5;
+  border-color: #D9B9C7;
+}
+
+/* Status */
+.monthly-scheduling .status-pill {
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.monthly-scheduling .status-active {
+  background: #EDF6EF;
+  color: #527B5D;
+}
+
+.monthly-scheduling .status-inactive {
+  background: #F8EDEF;
+  color: #956477;
+}
+
+/* Summary cards */
+.monthly-scheduling .schedule-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 26px 0;
+}
+
+.monthly-scheduling .summary-card {
+  background: linear-gradient(145deg, #FFFFFF, #FBF3F6);
+  border: 1px solid #F0E3E9;
+  border-radius: 18px;
+  padding: 22px;
+  box-shadow: 0 5px 18px rgba(110, 73, 91, 0.045);
+}
+
+/* Calendar */
+.monthly-scheduling .cal-grid-wrap {
+  border: 1px solid #EFE3E9;
+  border-radius: 18px;
+  overflow-x: auto;
+  background: white;
+}
+
+.monthly-scheduling .cal-grid {
+  min-width: 760px;
+  gap: 0;
+}
+
+.monthly-scheduling .cal-head {
+  background: #F8EFF3;
+  color: #795665;
+  font-weight: 700;
+  padding: 14px 8px;
+  border-bottom: 1px solid #EEDFE6;
+}
+
+.monthly-scheduling .cal-cell {
+  background: #FFFEFF;
+  border-right: 1px solid #F1E8EC;
+  border-bottom: 1px solid #F1E8EC;
+  min-height: 115px;
+  padding: 10px;
+  transition: background 0.2s ease;
+}
+
+.monthly-scheduling .cal-cell:hover {
+  background: #FCF5F8;
+}
+
+.monthly-scheduling .cal-date {
+  color: #493640;
+  font-weight: 700;
+}
+
+.monthly-scheduling .cal-badge {
+  border-radius: 8px;
+  padding: 4px 7px;
+  background: #F7EAF0;
+  color: #80586C;
+  font-size: 10px;
+}
+
+/* Date chips */
+.monthly-scheduling .date-chip {
+  background: #F9EDF2;
+  border: 1px solid #EBD8E1;
+  color: #795665;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+/* Progress */
+.monthly-scheduling .progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #F3E9ED;
+  overflow: hidden;
+}
+
+.monthly-scheduling .progress-fill {
+  border-radius: 999px;
+  background: linear-gradient(90deg, #C394A3, #916A79);
+}
+
+/* Notices */
+.monthly-scheduling .notice-success,
+.monthly-scheduling .notice-error {
+  border-radius: 14px;
+  padding: 13px 16px;
+}
+
+/* Modal */
+.monthly-scheduling .day-modal {
+  border-radius: 22px;
+  border: 1px solid #F0E2E9;
+  box-shadow: 0 24px 70px rgba(54, 34, 45, 0.2);
+  overflow: hidden;
+}
+
+.monthly-scheduling .day-modal-header {
+  background: linear-gradient(120deg, #FBF1F5, #F5F0FA);
+  border-bottom: 1px solid #EFE2E9;
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+  .monthly-scheduling {
+    padding: 24px 20px 36px;
+  }
+
+  .monthly-scheduling .schedule-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .monthly-scheduling {
+    padding: 18px 12px 28px;
+  }
+
+  .monthly-scheduling .page-heading-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .monthly-scheduling .content-card {
+    padding: 18px;
+    border-radius: 17px;
+  }
+
+  .monthly-scheduling .page-title {
+    font-size: 30px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monthly-scheduling *,
+  .monthly-scheduling *::before,
+  .monthly-scheduling *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Select Monthly Form — floral illustration */
+.monthly-scheduling .top-row > .content-card:first-child {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    linear-gradient(
+      120deg,
+      rgba(255, 255, 255, 0.97),
+      rgba(255, 246, 250, 0.96),
+      rgba(248, 243, 255, 0.95)
+    );
+  border: 1px solid #F0DFE8;
+  box-shadow: 0 12px 35px rgba(130, 86, 112, 0.08);
+  border-radius: 22px;
+}
+
+/* Decorative calendar illustration */
+.monthly-scheduling .top-row > .content-card:first-child::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 165px;
+  height: 190px;
+  background-image: url("https://cdn.gosteisalvei.com/calendario-roxo-png-preview.png");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+/* Keep the form content readable */
+.monthly-scheduling .top-row > .content-card:first-child > * {
+  position: relative;
+}
+
+/* Soft pink and lavender card surfaces */
+.monthly-scheduling .content-card {
+  background-color: rgba(255, 255, 255, 0.91);
+  border-color: #F0E2EA;
+  box-shadow: 0 10px 30px rgba(126, 85, 111, 0.065);
+}
+
+/* Responsive: avoid covering form controls */
+@media (max-width: 700px) {
+  .monthly-scheduling .top-row > .content-card:first-child::before {
+    width: 100px;
+    height: 120px;
+    opacity: 0.10;
+    left: auto;
+    right: 5px;
+  }
+}
+

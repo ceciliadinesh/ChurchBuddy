@@ -1,0 +1,16 @@
+{
+	auto_https off
+}
+
+:8080 {
+	bind 127.0.0.1
+	encode zstd gzip
+
+	@ai_api path /api/*
+	reverse_proxy @ai_api 127.0.0.1:3002
+
+	@python_api path /auth/* /lectors/* /availability/* /monthly-forms/* /frozen-dates/* /mass-slots/* /assignments/* /google-forms/* /sunday-slots/*
+	reverse_proxy @python_api 127.0.0.1:8000
+
+	reverse_proxy 127.0.0.1:5173
+}

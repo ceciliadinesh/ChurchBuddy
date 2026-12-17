@@ -19,7 +19,11 @@ router = APIRouter(
 )
 
 
-@router.post("/", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(get_current_admin)]
+)
 def submit_availability(
     submission: schemas.AvailabilitySubmissionCreate,
     db: Session = Depends(get_db)
@@ -129,6 +133,138 @@ def submit_availability(
         "lector_id": new_submission.lector_id,
         "monthly_form_id": new_submission.monthly_form_id
     }
+
+@router.post(
+    "/bulk",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(get_current_admin)]
+)
+def submit_availability_bulk(
+    submissions: list[schemas.AvailabilitySubmissionCreate],
+    db: Session = Depends(get_db)
+):
+    # Validate the complete batch before making any database changes.
+    if not submissions or len(submissions) > 100:
+        raise HTTPException(
+            status_code=400,
+            detail="Submit between 1 and 100 availability entries."
+        )
+
+    form_ids = {item.monthly_form_id for item in submissions}
+    if len(form_ids) != 1:
+        raise HTTPException(
+            status_code=400,
+            detail="All entries must belong to the same monthly form."
+        )
+
+    lector_ids = [item.lector_id for item in submissions]
+    if len(set(lector_ids)) != len(lector_ids):
+        raise HTTPException(
+            status_code=400,
+            detail="A lector can appear only once in a submission batch."
+        )
+
+    monthly_form_id = next(iter(form_ids))
+    monthly_form = db.query(MonthlyForm).filter(
+        MonthlyForm.id == monthly_form_id
+    ).first()
+
+    if not monthly_form:
+        raise HTTPException(status_code=404, detail="Monthly form not found.")
+
+    if not monthly_form.is_open:
+        raise HTTPException(
+            status_code=400,
+            detail="This monthly availability form is closed."
+        )
+
+    for item in submissions:
+        lector = db.query(Lector).filter(
+            Lector.id == item.lector_id,
+            Lector.is_active == True
+        ).first()
+
+        if not lector:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Active lector {item.lector_id} not found."
+            )
+
+        existing = db.query(AvailabilitySubmission).filter(
+            AvailabilitySubmission.lector_id == item.lector_id,
+            AvailabilitySubmission.monthly_form_id == monthly_form_id
+        ).first()
+
+        if existing:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Lector {item.lector_id} has already submitted availability."
+            )
+
+        for unavailable in item.unavailable_dates:
+            for date_value in (unavailable.start_date, unavailable.end_date):
+                if (
+                    date_value.month != monthly_form.month or
+                    date_value.year != monthly_form.year
+                ):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Unavailable dates for lector {item.lector_id} must belong to the selected form month."
+                    )
+
+    created = []
+
+    try:
+        for item in submissions:
+            new_submission = AvailabilitySubmission(
+                lector_id=item.lector_id,
+                monthly_form_id=monthly_form_id,
+                day_availability=item.day_availability,
+                mass_preference=item.mass_preference,
+                additional_requests=item.additional_requests
+            )
+            db.add(new_submission)
+            db.flush()
+
+            for day in item.available_days:
+                db.add(LectorAvailableDay(
+                    submission_id=new_submission.id,
+                    day_name=day
+                ))
+
+            for responsibility in item.responsibilities:
+                db.add(LectorResponsibility(
+                    submission_id=new_submission.id,
+                    responsibility=responsibility
+                ))
+
+            for unavailable in item.unavailable_dates:
+                db.add(UnavailableDate(
+                    submission_id=new_submission.id,
+                    start_date=unavailable.start_date,
+                    end_date=unavailable.end_date,
+                    reason=unavailable.reason
+                ))
+
+            created.append({
+                "submission_id": new_submission.id,
+                "lector_id": item.lector_id,
+                "monthly_form_id": monthly_form_id
+            })
+
+        # One commit: either the entire batch is saved or none of it is.
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": "All availability entries submitted successfully.",
+        "submitted_count": len(created),
+        "submissions": created
+    }
+
 
 @router.get(
     "/monthly-form/{monthly_form_id}",

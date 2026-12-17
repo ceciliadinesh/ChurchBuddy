@@ -19,646 +19,29 @@ import {
 } from "lucide-react";
 import "./MonthlyScheduling.css";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
-
-const ROSTER_SLOTS = ["7:00 AM", "7:30 AM", "9:45 AM", "6:00 PM"];
-const READING_ORDER = ["Ang.", "Rdng.1", "Rdng.2", "P.S.", "POF"];
-const RESPONSIBILITY_ORDER = { Angelus: 1, Reading: 2, POF: 3 };
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-const SUNDAY_SPECIAL_TIMES = ["7:30 AM", "9:45 AM"];
-
-// --------------------------------------------------
-// GENERAL HELPERS
-// --------------------------------------------------
-
-function getList(data) {
-    return Array.isArray(data) ? data : data?.items || [];
-}
-
-function getLectorName(lector, lectorId) {
-    if (!lector) {
-        return lectorId != null ? `Lector #${lectorId}` : "Unassigned";
-    }
-
-    const firstName = lector.first_name || lector.firstname || "";
-    const lastName = lector.last_name || lector.lastname || "";
-    const combined = `${firstName} ${lastName}`.trim();
-
-    return (
-        lector.full_name ||
-        lector.name ||
-        combined ||
-        lector.email ||
-        `Lector #${lectorId}`
-    );
-}
-
-function getAssignmentName(item) {
-    return (
-        item.special_text ||
-        item.lector_name ||
-        getLectorName(item.lector, item.lector_id)
-    );
-}
-
-function getMassTime(item) {
-    return (
-        item.mass_slot?.mass_time ||
-        item.mass_slot?.time ||
-        item.mass_time ||
-        item.slot_time ||
-        ""
-    );
-}
-
-function parseMassTime(value) {
-    const raw = String(value || "").trim().toUpperCase();
-    const match = raw.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/);
-
-    if (!match) return null;
-
-    let hour = Number(match[1]);
-    const minute = Number(match[2]);
-
-    if (match[3] === "PM" && hour < 12) hour += 12;
-    if (match[3] === "AM" && hour === 12) hour = 0;
-
-    return { hour, minute };
-}
-
-function getMassMinutes(item) {
-    const t = parseMassTime(getMassTime(item));
-    return t ? t.hour * 60 + t.minute : 0;
-}
-
-function formatMassTime(value) {
-    if (!value) return "Time unavailable";
-
-    const t = parseMassTime(value);
-    if (!t) return value;
-
-    const period = t.hour >= 12 ? "PM" : "AM";
-    const displayHour = t.hour % 12 || 12;
-
-    return `${displayHour}:${String(t.minute).padStart(2, "0")} ${period}`;
-}
-
-function getReadingLabel(item) {
-    if (item.responsibility === "Reading" && item.position_number) {
-        return `Rdng.${item.position_number}`;
-    }
-
-    const value = String(
-        item.reading ||
-        item.reading_type ||
-        item.responsibility ||
-        item.position_name ||
-        item.position ||
-        ""
-    ).trim();
-
-    if (!value) return "";
-
-    const normalized = value.toLowerCase().replace(/\s+/g, "");
-
-    const aliases = {
-        ang: "Ang.",
-        angelus: "Ang.",
-        "rdng.1": "Rdng.1",
-        reading1: "Rdng.1",
-        "rdng.2": "Rdng.2",
-        reading2: "Rdng.2",
-        ps: "P.S.",
-        "p.s.": "P.S.",
-        pof: "POF",
-    };
-
-    return aliases[normalized] || value;
-}
-
-function formatRosterDate(dateValue) {
-    if (!dateValue) return { date: "", day: "" };
-
-    const date = new Date(`${String(dateValue).slice(0, 10)}T12:00:00`);
-
-    if (Number.isNaN(date.getTime())) {
-        return { date: String(dateValue), day: "" };
-    }
-
-    return {
-        date: date
-            .toLocaleDateString("en-GB", {
-                day: "2-digit",
-                month: "short",
-            })
-            .toUpperCase(),
-        day: date
-            .toLocaleDateString("en-US", {
-                weekday: "short",
-            })
-            .toUpperCase(),
-    };
-}
-
-function escapeHtml(value) {
-    return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
-}
-
-function getDateOnly(value) {
-    return String(value || "").slice(0, 10);
-}
-
-// Time chosen when the date was frozen (defaults to 7:00 AM for old records)
-function getFrozenTime(item) {
-    return formatMassTime(item?.frozen_time || "7:00 AM");
-}
-
-// All frozen date+time entries for one calendar date
-function getFrozenForDate(frozenDates, dateStr) {
-    return frozenDates.filter(
-        (item) => getDateOnly(item.frozen_date) === dateStr
-    );
-}
-
-// Is this exact date + Mass time frozen?
-function isSlotFrozen(frozenDates, dateStr, timeLabel) {
-    return frozenDates.some(
-        (item) =>
-            getDateOnly(item.frozen_date) === dateStr &&
-            getFrozenTime(item) === timeLabel
-    );
-}
-
-// Sunday note helpers
-
-function getSundaySlotDate(slot) {
-    return getDateOnly(slot.slot_date || slot.date || slot.assignment_date);
-}
-
-function getSundaySlotTime(slot) {
-    return formatMassTime(
-        slot.mass_time ||
-        slot.mass_slot?.mass_time ||
-        slot.mass_slot?.time ||
-        slot.slot_time ||
-        ""
-    );
-}
-
-function isSundaySlot(slot, time) {
-    return (
-        getSundaySlotTime(slot) === time && Boolean(getSundaySlotDate(slot))
-    );
-}
-
-async function copyText(text) {
-    try {
-        await navigator.clipboard.writeText(text);
-    } catch {
-        const textarea = document.createElement("textarea");
-        textarea.value = text;
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        textarea.remove();
-    }
-}
-
-// --------------------------------------------------
-// DOWNLOAD ROSTER GROUPING
-// --------------------------------------------------
-
-function getRosterSlotIndex(item) {
-    const t = parseMassTime(getMassTime(item));
-    if (!t) return -1;
-
-    const key = `${t.hour}:${String(t.minute).padStart(2, "0")}`;
-
-    const map = {
-        "7:00": 0,
-        "7:30": 1,
-        "9:45": 2,
-        "18:00": 3,
-    };
-
-    return key in map ? map[key] : -1;
-}
-
-function buildRosterGroups(assignments, sundaySlots = [], frozenDates = []) {
-    const byDate = new Map();
-
-    // Normal assignments
-    assignments.forEach((item) => {
-        const date = getDateOnly(item.assignment_date || item.date);
-        if (!date) return;
-
-        if (!byDate.has(date)) byDate.set(date, []);
-        byDate.get(date).push(item);
-    });
-
-    // Include Sunday note dates
-    sundaySlots.forEach((slot) => {
-        const date = getSundaySlotDate(slot);
-        if (date && !byDate.has(date)) byDate.set(date, []);
-    });
-
-    // Include frozen dates
-    frozenDates.forEach((item) => {
-        const date = getDateOnly(item.frozen_date);
-        if (date && !byDate.has(date)) byDate.set(date, []);
-    });
-
-    return [...byDate.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([dateValue, items]) => {
-            const slotItems = [[], [], [], []];
-            const readingLabels = new Set();
-
-            items.forEach((item) => {
-                const label = getReadingLabel(item);
-                if (label) readingLabels.add(label);
-
-                const slot = getRosterSlotIndex(item);
-
-                if (slot >= 0) {
-                    slotItems[slot].push(item);
-                }
-            });
-
-            const labels = [...readingLabels].sort((a, b) => {
-                const ai = READING_ORDER.indexOf(a);
-                const bi = READING_ORDER.indexOf(b);
-
-                if (ai === -1 && bi === -1) return a.localeCompare(b);
-                if (ai === -1) return 1;
-                if (bi === -1) return -1;
-
-                return ai - bi;
-            });
-
-            const rows = labels.map((label) => ({
-                reading: label,
-                slots: slotItems.map((slot) =>
-                    slot
-                        .filter(
-                            (item) =>
-                                getReadingLabel(item) === label &&
-                                (item.lector_id != null ||
-                                    Boolean(item.special_text))
-                        )
-                        .map((item) => ({
-                            text: getAssignmentName(item),
-                            special: Boolean(item.special_text),
-                        }))
-                ),
-            }));
-
-            // Sunday 7:30 AM and 9:45 AM notes go into the existing Rdng.1 row
-            const dateSundaySlots = sundaySlots.filter(
-                (slot) => getSundaySlotDate(slot) === dateValue
-            );
-
-            dateSundaySlots.forEach((slot) => {
-                const note = String(slot.note || "").trim();
-                if (!note) return;
-
-                const time = getSundaySlotTime(slot);
-                const columnIndex = ROSTER_SLOTS.indexOf(time);
-
-                if (columnIndex === -1) return;
-
-                let readingRow = rows.find((row) => row.reading === "Rdng.1");
-
-                if (!readingRow) {
-                    readingRow = {
-                        reading: "Rdng.1",
-                        slots: [[], [], [], []],
-                    };
-
-                    rows.push(readingRow);
-                }
-
-                readingRow.slots[columnIndex].push({
-                    text: note,
-                    special: true,
-                });
-            });
-
-            // Frozen notes (one per frozen time) go into the matching
-            // time column of an existing row
-            const frozenForDate = getFrozenForDate(frozenDates, dateValue);
-
-            frozenForDate.forEach((frozenDate) => {
-                const frozenNote = frozenDate.reason?.trim();
-                if (!frozenNote) return;
-
-                const columnIndex = ROSTER_SLOTS.indexOf(
-                    getFrozenTime(frozenDate)
-                );
-
-                if (columnIndex === -1) return;
-
-                let readingRow =
-                    rows.find((row) => row.reading === "Rdng.1") || rows[0];
-
-                if (!readingRow) {
-                    readingRow = {
-                        reading: "Rdng.1",
-                        slots: [[], [], [], []],
-                    };
-
-                    rows.push(readingRow);
-                }
-
-                readingRow.slots[columnIndex].push({
-                    text: frozenNote,
-                    special: true,
-                });
-            });
-
-            // Keep one row for dates that have no assignments or notes
-            if (rows.length === 0) {
-                rows.push({
-                    reading: "",
-                    slots: [[], [], [], []],
-                });
-            }
-
-            return {
-                dateValue,
-                ...formatRosterDate(dateValue),
-                rows,
-            };
-        });
-}
-
-// --------------------------------------------------
-// DOWNLOAD DOCUMENT
-// --------------------------------------------------
-
-function buildRosterDocument(
-    form,
-    assignments,
-    sundaySlots = [],
-    frozenDates = []
-) {
-    const groups = buildRosterGroups(assignments, sundaySlots, frozenDates);
-
-    const monthYear =
-        form?.title ||
-        (form?.month && form?.year
-            ? `${new Date(
-                Number(form.year),
-                Number(form.month) - 1,
-                1
-            ).toLocaleDateString("en-US", {
-                month: "long",
-            })} ${form.year}`
-            : "MONTH YEAR");
-
-    const bodyRows = groups
-        .map((group) =>
-            group.rows
-                .map((row, index) => {
-                    const dateCells =
-                        index === 0
-                            ? `
-                                <td class="date" rowspan="${group.rows.length}">
-                                    ${escapeHtml(group.date)}
-                                </td>
-                                <td class="day" rowspan="${group.rows.length}">
-                                    ${escapeHtml(group.day)}
-                                </td>
-                            `
-                            : "";
-
-                    const slotCells = row.slots
-                        .map((slotItems) => {
-                            const content = slotItems
-                                .map(
-                                    (item) => `
-                                            <div class="${item.special
-                                            ? "special-text"
-                                            : "person-text"
-                                        }">
-                                                ${escapeHtml(item.text)}
-                                            </div>
-                                        `
-                                )
-                                .join("");
-
-                            return `
-                                        <td class="${slotItems.some((item) => item.special)
-                                    ? "special"
-                                    : "person"
-                                }">
-                                            ${content}
-                                        </td>
-                                    `;
-                        })
-                        .join("");
-
-                    return `
-                            <tr class="${index === 0 ? "date-start" : ""}">
-                                ${dateCells}
-
-                                <td class="reading">
-                                    ${escapeHtml(row.reading)}
-                                </td>
-
-                                ${slotCells}
-                            </tr>
-                        `;
-                })
-                .join("")
-        )
-        .join("");
-
-    return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>Lectors List - ${escapeHtml(monthYear)}</title>
-<style>
-  @page { size: A4 landscape; margin: 10mm; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 18px;
-    color: #111;
-    background: #fff;
-    font-family: Arial, Helvetica, sans-serif;
-  }
-  h1 {
-    margin: 0 0 18px;
-    text-align: center;
-    font-size: 21px;
-    font-weight: 700;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-    font-size: 12px;
-    background: #fff;
-  }
-  th, td {
-    border: 1px solid #222;
-    padding: 5px 6px;
-    height: 27px;
-    vertical-align: middle;
-  }
-  th {
-    background: #dedede;
-    text-align: center;
-    font-weight: 700;
-    border: 2px solid #111;
-  }
-  td.date, td.day {
-    text-align: center;
-    vertical-align: middle;
-    background: #f1f1f1;
-  }
-  td.reading { text-align: left; width: 8%; }
-  td.person { text-align: left; overflow-wrap: anywhere; }
-  td.special {
-    text-align: center;
-    vertical-align: middle;
-    font-weight: 700;
-    overflow-wrap: anywhere;
-  }
-  .special-text {
-    text-align: center;
-    font-weight: 700;
-    width: 100%;
-  }
-  .person-text {
-    text-align: left;
-    font-weight: 400;
-    width: 100%;
-  }
-  tr.date-start td { border-top: 2px solid #111; }
-  th:nth-child(1) { width: 8%; }
-  th:nth-child(2) { width: 7%; }
-  th:nth-child(3) { width: 8%; }
-  th:nth-child(4), th:nth-child(5), th:nth-child(6), th:nth-child(7) {
-    width: 19.25%;
-  }
-  @media print {
-    body { padding: 0; }
-    thead { display: table-header-group; }
-    tr { page-break-inside: avoid; }
-  }
-</style>
-</head>
-<body>
-<h1>LECTORS LIST FOR ${escapeHtml(monthYear).toUpperCase()}</h1>
-<table>
-  <thead>
-    <tr>
-      <th>Date</th>
-      <th>Day</th>
-      <th>Readings</th>
-      ${ROSTER_SLOTS.map((slot) => `<th>${slot}</th>`).join("")}
-    </tr>
-  </thead>
-  <tbody>${bodyRows}</tbody>
-</table>
-</body>
-</html>`;
-}
-
-// --------------------------------------------------
-// CALENDAR (MON-SUN GRID)
-// --------------------------------------------------
-
-function buildCalendarWeeks(month, year, assignments, sundaySlots) {
-    if (!month || !year) return [];
-
-    const m = Number(month);
-    const y = Number(year);
-    const pad = (n) => String(n).padStart(2, "0");
-
-    const byDate = new Map();
-    const sundaySlotsByDate = new Map();
-
-    assignments.forEach((item) => {
-        const d = getDateOnly(item.assignment_date || item.date);
-        if (!d) return;
-
-        if (!byDate.has(d)) byDate.set(d, []);
-        byDate.get(d).push(item);
-    });
-
-    sundaySlots.forEach((slot) => {
-        const d = getSundaySlotDate(slot);
-        if (!d) return;
-
-        if (!sundaySlotsByDate.has(d)) {
-            sundaySlotsByDate.set(d, []);
-        }
-
-        sundaySlotsByDate.get(d).push(slot);
-    });
-
-    byDate.forEach((list) =>
-        list.sort((a, b) => {
-            const diff = getMassMinutes(a) - getMassMinutes(b);
-            if (diff !== 0) return diff;
-
-            const ra = RESPONSIBILITY_ORDER[a.responsibility] || 99;
-            const rb = RESPONSIBILITY_ORDER[b.responsibility] || 99;
-
-            if (ra !== rb) return ra - rb;
-
-            return (a.position_number || 0) - (b.position_number || 0);
-        })
-    );
-
-    const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-    const daysInMonth = new Date(y, m, 0).getDate();
-
-    const cells = [
-        ...Array(offset).fill(null),
-        ...Array.from({ length: daysInMonth }, (_, i) => {
-            const dateStr = `${y}-${pad(m)}-${pad(i + 1)}`;
-            const date = new Date(`${dateStr}T12:00:00`);
-            const isSunday = date.getDay() === 0;
-
-            return {
-                dateStr,
-                dayNumber: i + 1,
-                items: byDate.get(dateStr) || [],
-                sundaySlots: isSunday
-                    ? sundaySlotsByDate.get(dateStr) || []
-                    : [],
-            };
-        }),
-    ];
-
-    while (cells.length % 7 !== 0) cells.push(null);
-
-    const weeks = [];
-
-    for (let i = 0; i < cells.length; i += 7) {
-        weeks.push(cells.slice(i, i + 7));
-    }
-
-    return weeks;
-}
-
-// --------------------------------------------------
-// MAIN COMPONENT
-// --------------------------------------------------
+import {
+    ROSTER_SLOTS,
+    WEEKDAYS,
+    SUNDAY_SPECIAL_TIMES,
+    getList,
+    getLectorName,
+    getAssignmentName,
+    getMassTime,
+    formatMassTime,
+    getReadingLabel,
+    getDateOnly,
+    getFrozenTime,
+    getFrozenForDate,
+    isSlotFrozen,
+    getSundaySlotDate,
+    getSundaySlotTime,
+    isSundaySlot,
+    copyText,
+    buildCalendarWeeks,
+} from "./schedulingHelpers";
+import { downloadRosterFile } from "./rosterDocument";
+
+const API_URL = "";
 
 export default function MonthlyScheduling() {
     const [forms, setForms] = useState([]);
@@ -1239,33 +622,27 @@ export default function MonthlyScheduling() {
 
     const activeLectors = lectors.filter((lector) => lector.is_active);
 
-    const selectedDayItems = useMemo(() => {
-        if (!selectedDay) return [];
+    // Today's date (local) so the calendar can highlight it
+    const todayStr = (() => {
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    })();
+
+    const selectedDayCell = useMemo(() => {
+        if (!selectedDay) return null;
 
         for (const week of calendarWeeks) {
             for (const cell of week) {
-                if (cell && cell.dateStr === selectedDay) {
-                    return cell.items;
-                }
+                if (cell && cell.dateStr === selectedDay) return cell;
             }
         }
 
-        return [];
+        return null;
     }, [selectedDay, calendarWeeks]);
 
-    const selectedDaySundaySlots = useMemo(() => {
-        if (!selectedDay) return [];
-
-        for (const week of calendarWeeks) {
-            for (const cell of week) {
-                if (cell && cell.dateStr === selectedDay) {
-                    return cell.sundaySlots || [];
-                }
-            }
-        }
-
-        return [];
-    }, [selectedDay, calendarWeeks]);
+    const selectedDayItems = selectedDayCell?.items || [];
+    const selectedDaySundaySlots = selectedDayCell?.sundaySlots || [];
 
     // A date can have several frozen times
     const selectedFrozenDates = useMemo(
@@ -1640,55 +1017,15 @@ export default function MonthlyScheduling() {
             return;
         }
 
-        const html = buildRosterDocument(
+        const problem = downloadRosterFile(
+            format,
             selectedForm,
             assignments,
             sundaySlots,
             frozenDates
         );
 
-        const monthLabel =
-            selectedForm.title ||
-            `${selectedForm.month || "month"}-${selectedForm.year || ""}`;
-
-        const safeName = String(monthLabel)
-            .trim()
-            .replace(/[^a-z0-9-_]+/gi, "-");
-
-        if (format === "word") {
-            const blob = new Blob(["\ufeff", html], {
-                type: "application/msword;charset=utf-8",
-            });
-
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-
-            link.href = url;
-            link.download = `Lectors-List-${safeName}.doc`;
-
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-
-            URL.revokeObjectURL(url);
-            return;
-        }
-
-        const printWindow = window.open("", "_blank");
-
-        if (!printWindow) {
-            setError("Allow pop-ups for this site to create the PDF.");
-            return;
-        }
-
-        printWindow.document.open();
-        printWindow.document.write(html);
-        printWindow.document.close();
-
-        printWindow.onload = () => {
-            printWindow.focus();
-            printWindow.print();
-        };
+        if (problem) setError(problem);
     }
 
     // --------------------------------------------------
@@ -1724,6 +1061,9 @@ export default function MonthlyScheduling() {
             {message && !selectedDay && (
                 <div className="notice-success">{message}</div>
             )}
+
+            {/* SELECT MONTH + FROZEN DATES (side by side) */}
+            <div className="top-row">
 
             {/* SELECT MONTH + CLOSE FORM */}
             <section className="content-card">
@@ -1878,7 +1218,7 @@ export default function MonthlyScheduling() {
                 <section className="content-card">
                     <div className="section-heading">
                         <div>
-                            <h2>Step 1 · Frozen Dates</h2>
+                            <h2>Frozen Dates</h2>
                             <p>
                                 Auto-assign skips these dates and times. You
                                 can still assign them manually.
@@ -2006,6 +1346,8 @@ export default function MonthlyScheduling() {
                 </section>
             )}
 
+            </div>
+
             {/* STEP 2: GENERATE / ASSIGN / DELETE */}
             {showScheduling && (
                 <section
@@ -2014,7 +1356,7 @@ export default function MonthlyScheduling() {
                 >
                     <div className="section-heading">
                         <div>
-                            <h2>Step 2 · Generate &amp; Assign</h2>
+                            <h2> Generate &amp; Assign</h2>
                             <p>
                                 Create positions, auto-assign eligible
                                 lectors, or delete everything and start again.
@@ -2112,7 +1454,7 @@ export default function MonthlyScheduling() {
                         <div className="section-heading">
                             <div>
                                 <h2>
-                                    Step 3 · Monthly Schedule
+                                    Monthly Schedule
                                     {selectedForm?.title
                                         ? ` — ${selectedForm.title}`
                                         : ""}
@@ -2214,7 +1556,7 @@ export default function MonthlyScheduling() {
                                                 className={`cal-cell ${selectedDay === cell.dateStr
                                                     ? "cal-selected"
                                                     : ""
-                                                    } ${fullyFrozen ? "cal-frozen" : ""}`}
+                                                    } ${fullyFrozen ? "cal-frozen" : ""} ${cell.dateStr === todayStr ? "cal-today" : ""}`}
                                                 onClick={() =>
                                                     openDayPanel(cell.dateStr)
                                                 }
@@ -2386,741 +1728,741 @@ export default function MonthlyScheduling() {
                     {/* DAY DETAIL / EDIT POPUP */}
                     {selectedDay && createPortal(
                         <div className="monthly-scheduling">
-                        <div
-                            className="day-modal-overlay"
-                            onMouseDown={(e) => {
-                                if (e.target === e.currentTarget) {
-                                    closeDayPanel();
-                                }
-                            }}
-                        >
-                            <section
-                                className="day-modal"
-                                role="dialog"
-                                aria-modal="true"
-                                aria-label="Day details"
+                            <div
+                                className="day-modal-overlay"
+                                onMouseDown={(e) => {
+                                    if (e.target === e.currentTarget) {
+                                        closeDayPanel();
+                                    }
+                                }}
                             >
-                                <div className="day-modal-header">
-                                    <div>
-                                        <h2>
-                                            {new Date(
-                                                `${selectedDay}T12:00:00`
-                                            ).toLocaleDateString("en-GB", {
-                                                weekday: "long",
-                                                day: "numeric",
-                                                month: "long",
-                                                year: "numeric",
-                                            })}
-                                        </h2>
+                                <section
+                                    className="day-modal"
+                                    role="dialog"
+                                    aria-modal="true"
+                                    aria-label="Day details"
+                                >
+                                    <div className="day-modal-header">
+                                        <div>
+                                            <h2>
+                                                {new Date(
+                                                    `${selectedDay}T12:00:00`
+                                                ).toLocaleDateString("en-GB", {
+                                                    weekday: "long",
+                                                    day: "numeric",
+                                                    month: "long",
+                                                    year: "numeric",
+                                                })}
+                                            </h2>
 
-                                        <p>
-                                            View the Sunday Mass notes, Frozen
-                                            Date Notes, and normal assignment
-                                            positions separately.
-                                        </p>
+                                            <p>
+                                                View the Sunday Mass notes,
+                                                Frozen Date Notes, and normal
+                                                assignment positions separately.
+                                            </p>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            className="secondary-button"
+                                            onClick={closeDayPanel}
+                                        >
+                                            <X size={15} />
+                                            Close
+                                        </button>
                                     </div>
 
-                                    <button
-                                        type="button"
-                                        className="secondary-button"
-                                        onClick={closeDayPanel}
-                                    >
-                                        <X size={15} />
-                                        Close
-                                    </button>
-                                </div>
+                                    <div className="day-modal-body">
+                                        {/* Page-level messages are hidden behind the popup */}
+                                        {error && (
+                                            <div className="notice-error">
+                                                {String(error)}
+                                            </div>
+                                        )}
+                                        {message && (
+                                            <div className="notice-success">
+                                                {message}
+                                            </div>
+                                        )}
 
-                                <div className="day-modal-body">
-                                    {/* Page-level messages are hidden behind the popup */}
-                                    {error && (
-                                        <div className="notice-error">
-                                            {String(error)}
-                                        </div>
-                                    )}
-                                    {message && (
-                                        <div className="notice-success">
-                                            {message}
-                                        </div>
-                                    )}
+                                        {/* SUNDAY 7:30 AM AND 9:45 AM NOTE EDITORS */}
+                                        {selectedDaySundaySlots.length > 0 && (
+                                            <div className="calendar-mass-list">
+                                                {SUNDAY_SPECIAL_TIMES.map((time) => {
+                                                    const slot =
+                                                        selectedDaySundaySlots.find(
+                                                            (item) =>
+                                                                isSundaySlot(
+                                                                    item,
+                                                                    time
+                                                                )
+                                                        );
 
-                                    {/* SUNDAY 7:30 AM AND 9:45 AM NOTE EDITORS */}
-                                    {selectedDaySundaySlots.length > 0 && (
-                                        <div className="calendar-mass-list">
-                                            {SUNDAY_SPECIAL_TIMES.map((time) => {
-                                                const slot =
-                                                    selectedDaySundaySlots.find(
-                                                        (item) =>
-                                                            isSundaySlot(
-                                                                item,
-                                                                time
-                                                            )
-                                                    );
+                                                    if (!slot) return null;
 
-                                                if (!slot) return null;
+                                                    const isEditingThisSlot =
+                                                        editingSundayNote &&
+                                                        selectedSundaySlot &&
+                                                        selectedSundaySlot.mass_slot_id ===
+                                                        slot.mass_slot_id &&
+                                                        getSundaySlotDate(
+                                                            selectedSundaySlot
+                                                        ) ===
+                                                        getSundaySlotDate(slot);
 
-                                                const isEditingThisSlot =
-                                                    editingSundayNote &&
-                                                    selectedSundaySlot &&
-                                                    selectedSundaySlot.mass_slot_id ===
-                                                    slot.mass_slot_id &&
-                                                    getSundaySlotDate(
-                                                        selectedSundaySlot
-                                                    ) ===
-                                                    getSundaySlotDate(slot);
+                                                    const noteId = `sunday-note-${time.replace(
+                                                        /[^0-9]/g,
+                                                        ""
+                                                    )}`;
 
-                                                const noteId = `sunday-note-${time.replace(
-                                                    /[^0-9]/g,
-                                                    ""
-                                                )}`;
+                                                    return (
+                                                        <div
+                                                            className="calendar-assignment"
+                                                            key={`${selectedDay}-${time}`}
+                                                        >
+                                                            <div className="calendar-assignment-main">
+                                                                <div className="calendar-assignment-time">
+                                                                    <strong>
+                                                                        {time}
+                                                                    </strong>
+                                                                    <span>
+                                                                        Sunday Special
+                                                                        Mass
+                                                                    </span>
+                                                                </div>
 
-                                                return (
-                                                    <div
-                                                        className="calendar-assignment"
-                                                        key={`${selectedDay}-${time}`}
-                                                    >
-                                                        <div className="calendar-assignment-main">
-                                                            <div className="calendar-assignment-time">
-                                                                <strong>
-                                                                    {time}
-                                                                </strong>
-                                                                <span>
-                                                                    Sunday Special
-                                                                    Mass
+                                                                <div className="calendar-assignment-info">
+                                                                    <strong>
+                                                                        Mass Note
+                                                                    </strong>
+                                                                    <span>
+                                                                        {slot.note ||
+                                                                            "No note added."}
+                                                                    </span>
+                                                                </div>
+
+                                                                <span className="status-pill status-active">
+                                                                    No Positions
                                                                 </span>
                                                             </div>
 
-                                                            <div className="calendar-assignment-info">
-                                                                <strong>
-                                                                    Mass Note
-                                                                </strong>
-                                                                <span>
-                                                                    {slot.note ||
-                                                                        "No note added."}
-                                                                </span>
-                                                            </div>
-
-                                                            <span className="status-pill status-active">
-                                                                No Positions
-                                                            </span>
-                                                        </div>
-
-                                                        {!isEditingThisSlot && (
-                                                            <div className="calendar-assignment-actions">
-                                                                <button
-                                                                    type="button"
-                                                                    className="secondary-button"
-                                                                    onClick={() =>
-                                                                        startEditingSundayNote(
-                                                                            slot
-                                                                        )
-                                                                    }
-                                                                    disabled={working}
-                                                                >
-                                                                    <Pencil size={15} />
-                                                                    {slot.note
-                                                                        ? "Edit Note"
-                                                                        : "Add Note"}
-                                                                </button>
-                                                            </div>
-                                                        )}
-
-                                                        {isEditingThisSlot && (
-                                                            <div className="manual-editor">
-                                                                <h4>
-                                                                    {time} Mass Note
-                                                                </h4>
-
-                                                                <label htmlFor={noteId}>
-                                                                    Enter note
-                                                                </label>
-
-                                                                <textarea
-                                                                    id={noteId}
-                                                                    className="form-select"
-                                                                    rows={3}
-                                                                    maxLength={1000}
-                                                                    value={
-                                                                        sundayNoteDraft
-                                                                    }
-                                                                    onChange={(e) =>
-                                                                        setSundayNoteDraft(
-                                                                            e.target
-                                                                                .value
-                                                                        )
-                                                                    }
-                                                                    placeholder={`Enter a note for the Sunday ${time} Mass`}
-                                                                    disabled={working}
-                                                                />
-
-                                                                <p className="field-hint">
-                                                                    This note is saved
-                                                                    separately for this
-                                                                    Sunday date and
-                                                                    Mass time. It does
-                                                                    not create
-                                                                    assignment
-                                                                    positions.
-                                                                </p>
-
-                                                                <div className="schedule-actions">
-                                                                    <button
-                                                                        type="button"
-                                                                        className="primary-button"
-                                                                        onClick={
-                                                                            saveSundayNote
-                                                                        }
-                                                                        disabled={working}
-                                                                    >
-                                                                        {working
-                                                                            ? "Saving..."
-                                                                            : "Save Note"}
-                                                                    </button>
-
+                                                            {!isEditingThisSlot && (
+                                                                <div className="calendar-assignment-actions">
                                                                     <button
                                                                         type="button"
                                                                         className="secondary-button"
-                                                                        onClick={
-                                                                            cancelEditingSundayNote
+                                                                        onClick={() =>
+                                                                            startEditingSundayNote(
+                                                                                slot
+                                                                            )
                                                                         }
                                                                         disabled={working}
                                                                     >
-                                                                        Cancel
+                                                                        <Pencil size={15} />
+                                                                        {slot.note
+                                                                            ? "Edit Note"
+                                                                            : "Add Note"}
                                                                     </button>
                                                                 </div>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
+                                                            )}
 
-                                    {/* FROZEN DATE NOTE EDITORS - ONE PER FROZEN TIME */}
-                                    {selectedFrozenDates.map((fd) => (
-                                        <div className="empty-state" key={fd.id}>
-                                            {editingFrozenId === fd.id ? (
-                                                <div
-                                                    style={{
-                                                        width: "100%",
-                                                        textAlign: "left",
-                                                    }}
-                                                >
-                                                    <label
-                                                        htmlFor={`frozen-time-${fd.id}`}
-                                                    >
-                                                        Time
-                                                    </label>
+                                                            {isEditingThisSlot && (
+                                                                <div className="manual-editor">
+                                                                    <h4>
+                                                                        {time} Mass Note
+                                                                    </h4>
 
-                                                    <select
-                                                        id={`frozen-time-${fd.id}`}
-                                                        className="form-select"
-                                                        value={frozenTimeDraft}
-                                                        onChange={(e) =>
-                                                            setFrozenTimeDraft(
-                                                                e.target.value
-                                                            )
-                                                        }
-                                                        disabled={working}
-                                                    >
-                                                        {ROSTER_SLOTS.map((time) => (
-                                                            <option
-                                                                key={time}
-                                                                value={time}
-                                                            >
-                                                                {time}
-                                                            </option>
-                                                        ))}
-                                                    </select>
+                                                                    <label htmlFor={noteId}>
+                                                                        Enter note
+                                                                    </label>
 
-                                                    <label
-                                                        htmlFor={`frozen-note-${fd.id}`}
-                                                        style={{ marginTop: 12 }}
-                                                    >
-                                                        Frozen Date Note
-                                                    </label>
+                                                                    <textarea
+                                                                        id={noteId}
+                                                                        className="form-select"
+                                                                        rows={3}
+                                                                        maxLength={1000}
+                                                                        value={
+                                                                            sundayNoteDraft
+                                                                        }
+                                                                        onChange={(e) =>
+                                                                            setSundayNoteDraft(
+                                                                                e.target
+                                                                                    .value
+                                                                            )
+                                                                        }
+                                                                        placeholder={`Enter a note for the Sunday ${time} Mass`}
+                                                                        disabled={working}
+                                                                    />
 
-                                                    <input
-                                                        id={`frozen-note-${fd.id}`}
-                                                        type="text"
-                                                        autoFocus
-                                                        className="form-select"
-                                                        maxLength={100}
-                                                        placeholder="Enter a note, e.g. St. Anne's Community"
-                                                        value={frozenNoteDraft}
-                                                        onChange={(e) =>
-                                                            setFrozenNoteDraft(
-                                                                e.target.value
-                                                            )
-                                                        }
-                                                        disabled={working}
-                                                        onKeyDown={(e) => {
-                                                            if (e.key === "Enter") {
-                                                                e.preventDefault();
-                                                                saveFrozenNote();
-                                                            }
+                                                                    <p className="field-hint">
+                                                                        This note is saved
+                                                                        separately for this
+                                                                        Sunday date and
+                                                                        Mass time. It does
+                                                                        not create
+                                                                        assignment
+                                                                        positions.
+                                                                    </p>
 
-                                                            if (e.key === "Escape") {
-                                                                e.stopPropagation();
-                                                                cancelEditingFrozenNote();
-                                                            }
-                                                        }}
-                                                    />
+                                                                    <div className="schedule-actions">
+                                                                        <button
+                                                                            type="button"
+                                                                            className="primary-button"
+                                                                            onClick={
+                                                                                saveSundayNote
+                                                                            }
+                                                                            disabled={working}
+                                                                        >
+                                                                            {working
+                                                                                ? "Saving..."
+                                                                                : "Save Note"}
+                                                                        </button>
 
-                                                    <p className="field-hint">
-                                                        Maximum 100 characters. The
-                                                        note appears in the selected
-                                                        time column of the
-                                                        downloaded roster.
-                                                    </p>
+                                                                        <button
+                                                                            type="button"
+                                                                            className="secondary-button"
+                                                                            onClick={
+                                                                                cancelEditingSundayNote
+                                                                            }
+                                                                            disabled={working}
+                                                                        >
+                                                                            Cancel
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
 
-                                                    <div className="schedule-actions">
-                                                        <button
-                                                            type="button"
-                                                            className="primary-button"
-                                                            onClick={saveFrozenNote}
-                                                            disabled={working}
-                                                        >
-                                                            {working
-                                                                ? "Saving..."
-                                                                : "Save Note"}
-                                                        </button>
-
-                                                        <button
-                                                            type="button"
-                                                            className="secondary-button"
-                                                            onClick={
-                                                                cancelEditingFrozenNote
-                                                            }
-                                                            disabled={working}
-                                                        >
-                                                            Cancel
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <div style={{ width: "100%" }}>
-                                                    <p style={{ margin: 0 }}>
-                                                        <strong>
-                                                            Frozen Date Note (
-                                                            {getFrozenTime(fd)}
-                                                            ):
-                                                        </strong>{" "}
-                                                        {fd.reason ||
-                                                            "No note added."}
-                                                    </p>
-
+                                        {/* FROZEN DATE NOTE EDITORS - ONE PER FROZEN TIME */}
+                                        {selectedFrozenDates.map((fd) => (
+                                            <div className="empty-state" key={fd.id}>
+                                                {editingFrozenId === fd.id ? (
                                                     <div
-                                                        className="schedule-actions"
                                                         style={{
-                                                            justifyContent: "center",
+                                                            width: "100%",
+                                                            textAlign: "left",
                                                         }}
                                                     >
-                                                        <button
-                                                            type="button"
-                                                            className="secondary-button"
-                                                            onClick={() =>
-                                                                startEditingFrozenNote(
-                                                                    fd
+                                                        <label
+                                                            htmlFor={`frozen-time-${fd.id}`}
+                                                        >
+                                                            Time
+                                                        </label>
+
+                                                        <select
+                                                            id={`frozen-time-${fd.id}`}
+                                                            className="form-select"
+                                                            value={frozenTimeDraft}
+                                                            onChange={(e) =>
+                                                                setFrozenTimeDraft(
+                                                                    e.target.value
                                                                 )
                                                             }
                                                             disabled={working}
                                                         >
-                                                            <Pencil size={15} />
-                                                            Edit Frozen Date Note
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    ))}
-
-                                    {/* NORMAL ASSIGNMENT POSITIONS */}
-                                    {selectedDayItems.length === 0 ? (
-                                        <p className="empty-state">
-                                            No normal assignment positions on this
-                                            date.
-                                        </p>
-                                    ) : (
-                                        <div className="calendar-mass-list">
-                                            {selectedDayItems.map((item) => {
-                                                const isEditing =
-                                                    editingAssignmentId === item.id;
-
-                                                const blocked = !scheduleUnlocked;
-
-                                                const itemTime = formatMassTime(
-                                                    getMassTime(item)
-                                                );
-
-                                                const itemFrozen = isSlotFrozen(
-                                                    frozenDates,
-                                                    selectedDay,
-                                                    itemTime
-                                                );
-
-                                                const hasValue =
-                                                    item.lector_id != null ||
-                                                    Boolean(item.special_text);
-
-                                                return (
-                                                    <div
-                                                        className="calendar-assignment"
-                                                        key={item.id}
-                                                    >
-                                                        <div className="calendar-assignment-main">
-                                                            <div className="calendar-assignment-time">
-                                                                <strong>
-                                                                    {itemTime}
-                                                                </strong>
-
-                                                                <span>
-                                                                    {item.mass_type ||
-                                                                        item.mass_slot
-                                                                            ?.mass_type ||
-                                                                        "Mass"}
-                                                                </span>
-                                                            </div>
-
-                                                            <div className="calendar-assignment-info">
-                                                                <strong>
-                                                                    {
-                                                                        item.responsibility
-                                                                    }
-                                                                </strong>
-
-                                                                <span>
-                                                                    Position{" "}
-                                                                    {
-                                                                        item.position_number
-                                                                    }
-                                                                </span>
-
-                                                                <span
-                                                                    className={
-                                                                        hasValue
-                                                                            ? "assignment-lector"
-                                                                            : "assignment-unfilled"
-                                                                    }
+                                                            {ROSTER_SLOTS.map((time) => (
+                                                                <option
+                                                                    key={time}
+                                                                    value={time}
                                                                 >
-                                                                    <UsersRound
-                                                                        size={15}
-                                                                    />
-                                                                    {getAssignmentName(
-                                                                        item
-                                                                    )}
-                                                                </span>
-                                                            </div>
+                                                                    {time}
+                                                                </option>
+                                                            ))}
+                                                        </select>
 
-                                                            <span
-                                                                className={`status-pill ${hasValue
-                                                                    ? "status-active"
-                                                                    : "status-pending"
-                                                                    }`}
-                                                            >
-                                                                {item.special_text
-                                                                    ? "Custom Text"
-                                                                    : item.lector_id !=
-                                                                        null
-                                                                        ? "Assigned"
-                                                                        : "Unassigned"}
-                                                            </span>
-                                                        </div>
+                                                        <label
+                                                            htmlFor={`frozen-note-${fd.id}`}
+                                                            style={{ marginTop: 12 }}
+                                                        >
+                                                            Frozen Date Note
+                                                        </label>
 
-                                                        <div className="calendar-assignment-actions">
-                                                            {itemFrozen && (
-                                                                <span className="field-hint">
-                                                                    Frozen time
-                                                                </span>
-                                                            )}
+                                                        <input
+                                                            id={`frozen-note-${fd.id}`}
+                                                            type="text"
+                                                            autoFocus
+                                                            className="form-select"
+                                                            maxLength={100}
+                                                            placeholder="Enter a note, e.g. St. Anne's Community"
+                                                            value={frozenNoteDraft}
+                                                            onChange={(e) =>
+                                                                setFrozenNoteDraft(
+                                                                    e.target.value
+                                                                )
+                                                            }
+                                                            disabled={working}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === "Enter") {
+                                                                    e.preventDefault();
+                                                                    saveFrozenNote();
+                                                                }
 
-                                                            {item.is_manual && (
-                                                                <span className="field-hint">
-                                                                    Manual
-                                                                </span>
-                                                            )}
+                                                                if (e.key === "Escape") {
+                                                                    e.stopPropagation();
+                                                                    cancelEditingFrozenNote();
+                                                                }
+                                                            }}
+                                                        />
 
-                                                            {item.is_protected && (
-                                                                <span className="field-hint">
-                                                                    Protected
-                                                                </span>
-                                                            )}
+                                                        <p className="field-hint">
+                                                            Maximum 100 characters. The
+                                                            note appears in the selected
+                                                            time column of the
+                                                            downloaded roster.
+                                                        </p>
 
+                                                        <div className="schedule-actions">
                                                             <button
                                                                 type="button"
-                                                                className="secondary-button"
-                                                                disabled={
-                                                                    working || blocked
-                                                                }
-                                                                onClick={() =>
-                                                                    startEditing(item)
-                                                                }
+                                                                className="primary-button"
+                                                                onClick={saveFrozenNote}
+                                                                disabled={working}
                                                             >
-                                                                <Pencil size={15} />
-                                                                Edit
+                                                                {working
+                                                                    ? "Saving..."
+                                                                    : "Save Note"}
                                                             </button>
 
                                                             <button
                                                                 type="button"
                                                                 className="secondary-button"
-                                                                disabled={
-                                                                    working || blocked
+                                                                onClick={
+                                                                    cancelEditingFrozenNote
                                                                 }
+                                                                disabled={working}
+                                                            >
+                                                                Cancel
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ) : (
+                                                    <div style={{ width: "100%" }}>
+                                                        <p style={{ margin: 0 }}>
+                                                            <strong>
+                                                                Frozen Date Note (
+                                                                {getFrozenTime(fd)}
+                                                                ):
+                                                            </strong>{" "}
+                                                            {fd.reason ||
+                                                                "No note added."}
+                                                        </p>
+
+                                                        <div
+                                                            className="schedule-actions"
+                                                            style={{
+                                                                justifyContent: "center",
+                                                            }}
+                                                        >
+                                                            <button
+                                                                type="button"
+                                                                className="secondary-button"
                                                                 onClick={() =>
-                                                                    clearManualAssignment(
-                                                                        item.id
+                                                                    startEditingFrozenNote(
+                                                                        fd
                                                                     )
                                                                 }
+                                                                disabled={working}
                                                             >
-                                                                <Trash2 size={15} />
-                                                                Clear Position
+                                                                <Pencil size={15} />
+                                                                Edit Frozen Date Note
                                                             </button>
                                                         </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
 
-                                                        {isEditing && (
-                                                            <div className="manual-editor">
-                                                                <h4>
-                                                                    Edit Assignment
-                                                                    Position
-                                                                </h4>
+                                        {/* NORMAL ASSIGNMENT POSITIONS */}
+                                        {selectedDayItems.length === 0 ? (
+                                            <p className="empty-state">
+                                                No normal assignment positions on this
+                                                date.
+                                            </p>
+                                        ) : (
+                                            <div className="calendar-mass-list">
+                                                {selectedDayItems.map((item) => {
+                                                    const isEditing =
+                                                        editingAssignmentId === item.id;
 
-                                                                <div className="schedule-actions">
-                                                                    <button
-                                                                        type="button"
+                                                    const blocked = !scheduleUnlocked;
+
+                                                    const itemTime = formatMassTime(
+                                                        getMassTime(item)
+                                                    );
+
+                                                    const itemFrozen = isSlotFrozen(
+                                                        frozenDates,
+                                                        selectedDay,
+                                                        itemTime
+                                                    );
+
+                                                    const hasValue =
+                                                        item.lector_id != null ||
+                                                        Boolean(item.special_text);
+
+                                                    return (
+                                                        <div
+                                                            className="calendar-assignment"
+                                                            key={item.id}
+                                                        >
+                                                            <div className="calendar-assignment-main">
+                                                                <div className="calendar-assignment-time">
+                                                                    <strong>
+                                                                        {itemTime}
+                                                                    </strong>
+
+                                                                    <span>
+                                                                        {item.mass_type ||
+                                                                            item.mass_slot
+                                                                                ?.mass_type ||
+                                                                            "Mass"}
+                                                                    </span>
+                                                                </div>
+
+                                                                <div className="calendar-assignment-info">
+                                                                    <strong>
+                                                                        {
+                                                                            item.responsibility
+                                                                        }
+                                                                    </strong>
+
+                                                                    <span>
+                                                                        Position{" "}
+                                                                        {
+                                                                            item.position_number
+                                                                        }
+                                                                    </span>
+
+                                                                    <span
                                                                         className={
-                                                                            assignmentMode ===
-                                                                                "lector"
-                                                                                ? "primary-button"
-                                                                                : "secondary-button"
-                                                                        }
-                                                                        onClick={() =>
-                                                                            setAssignmentMode(
-                                                                                "lector"
-                                                                            )
-                                                                        }
-                                                                        disabled={
-                                                                            working
+                                                                            hasValue
+                                                                                ? "assignment-lector"
+                                                                                : "assignment-unfilled"
                                                                         }
                                                                     >
                                                                         <UsersRound
-                                                                            size={16}
+                                                                            size={15}
                                                                         />
-                                                                        Assign Lector
-                                                                    </button>
-
-                                                                    <button
-                                                                        type="button"
-                                                                        className={
-                                                                            assignmentMode ===
-                                                                                "text"
-                                                                                ? "primary-button"
-                                                                                : "secondary-button"
-                                                                        }
-                                                                        onClick={() =>
-                                                                            setAssignmentMode(
-                                                                                "text"
-                                                                            )
-                                                                        }
-                                                                        disabled={
-                                                                            working
-                                                                        }
-                                                                    >
-                                                                        <Pencil
-                                                                            size={16}
-                                                                        />
-                                                                        Custom Text
-                                                                    </button>
+                                                                        {getAssignmentName(
+                                                                            item
+                                                                        )}
+                                                                    </span>
                                                                 </div>
 
-                                                                {assignmentMode ===
-                                                                    "lector" ? (
-                                                                    <>
-                                                                        <label>
-                                                                            Select an
-                                                                            active
-                                                                            lector
-                                                                        </label>
+                                                                <span
+                                                                    className={`status-pill ${hasValue
+                                                                        ? "status-active"
+                                                                        : "status-pending"
+                                                                        }`}
+                                                                >
+                                                                    {item.special_text
+                                                                        ? "Custom Text"
+                                                                        : item.lector_id !=
+                                                                            null
+                                                                            ? "Assigned"
+                                                                            : "Unassigned"}
+                                                                </span>
+                                                            </div>
 
-                                                                        <select
-                                                                            className="form-select"
-                                                                            value={
-                                                                                manualLectorId
+                                                            <div className="calendar-assignment-actions">
+                                                                {itemFrozen && (
+                                                                    <span className="field-hint">
+                                                                        Frozen time
+                                                                    </span>
+                                                                )}
+
+                                                                {item.is_manual && (
+                                                                    <span className="field-hint">
+                                                                        Manual
+                                                                    </span>
+                                                                )}
+
+                                                                {item.is_protected && (
+                                                                    <span className="field-hint">
+                                                                        Protected
+                                                                    </span>
+                                                                )}
+
+                                                                <button
+                                                                    type="button"
+                                                                    className="secondary-button"
+                                                                    disabled={
+                                                                        working || blocked
+                                                                    }
+                                                                    onClick={() =>
+                                                                        startEditing(item)
+                                                                    }
+                                                                >
+                                                                    <Pencil size={15} />
+                                                                    Edit
+                                                                </button>
+
+                                                                <button
+                                                                    type="button"
+                                                                    className="secondary-button"
+                                                                    disabled={
+                                                                        working || blocked
+                                                                    }
+                                                                    onClick={() =>
+                                                                        clearManualAssignment(
+                                                                            item.id
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Trash2 size={15} />
+                                                                    Clear Position
+                                                                </button>
+                                                            </div>
+
+                                                            {isEditing && (
+                                                                <div className="manual-editor">
+                                                                    <h4>
+                                                                        Edit Assignment
+                                                                        Position
+                                                                    </h4>
+
+                                                                    <div className="schedule-actions">
+                                                                        <button
+                                                                            type="button"
+                                                                            className={
+                                                                                assignmentMode ===
+                                                                                    "lector"
+                                                                                    ? "primary-button"
+                                                                                    : "secondary-button"
                                                                             }
-                                                                            onChange={(
-                                                                                e
-                                                                            ) =>
-                                                                                setManualLectorId(
-                                                                                    e
-                                                                                        .target
-                                                                                        .value
+                                                                            onClick={() =>
+                                                                                setAssignmentMode(
+                                                                                    "lector"
                                                                                 )
                                                                             }
-                                                                        >
-                                                                            <option value="">
-                                                                                Choose a
-                                                                                lector
-                                                                            </option>
-
-                                                                            {activeLectors.map(
-                                                                                (
-                                                                                    lector
-                                                                                ) => (
-                                                                                    <option
-                                                                                        key={
-                                                                                            lector.id
-                                                                                        }
-                                                                                        value={
-                                                                                            lector.id
-                                                                                        }
-                                                                                    >
-                                                                                        {getLectorName(
-                                                                                            lector,
-                                                                                            lector.id
-                                                                                        )}
-                                                                                    </option>
-                                                                                )
-                                                                            )}
-                                                                        </select>
-
-                                                                        <p className="field-hint">
-                                                                            Hard
-                                                                            scheduling
-                                                                            conflicts,
-                                                                            such as
-                                                                            consecutive
-                                                                            serving
-                                                                            days, are
-                                                                            still
-                                                                            checked by
-                                                                            the
-                                                                            backend.
-                                                                        </p>
-
-                                                                        <div className="schedule-actions">
-                                                                            <button
-                                                                                type="button"
-                                                                                className="primary-button"
-                                                                                disabled={
-                                                                                    working ||
-                                                                                    !manualLectorId
-                                                                                }
-                                                                                onClick={() =>
-                                                                                    saveManualAssignment(
-                                                                                        item.id
-                                                                                    )
-                                                                                }
-                                                                            >
-                                                                                Save
-                                                                                Assignment
-                                                                            </button>
-                                                                        </div>
-                                                                    </>
-                                                                ) : (
-                                                                    <>
-                                                                        <label>
-                                                                            Enter Custom
-                                                                            Text
-                                                                        </label>
-
-                                                                        <input
-                                                                            type="text"
-                                                                            className="form-select"
-                                                                            value={
-                                                                                specialText
-                                                                            }
-                                                                            onChange={(
-                                                                                e
-                                                                            ) =>
-                                                                                setSpecialText(
-                                                                                    e
-                                                                                        .target
-                                                                                        .value
-                                                                                )
-                                                                            }
-                                                                            maxLength={
-                                                                                100
-                                                                            }
-                                                                            placeholder="e.g. Zone 1, Sunday School, Youth Group"
                                                                             disabled={
                                                                                 working
                                                                             }
-                                                                        />
+                                                                        >
+                                                                            <UsersRound
+                                                                                size={16}
+                                                                            />
+                                                                            Assign Lector
+                                                                        </button>
 
-                                                                        <p className="field-hint">
-                                                                            Custom text
-                                                                            replaces
-                                                                            the lector
-                                                                            name in this
-                                                                            existing
-                                                                            position.
-                                                                            Maximum 100
-                                                                            characters.
-                                                                        </p>
+                                                                        <button
+                                                                            type="button"
+                                                                            className={
+                                                                                assignmentMode ===
+                                                                                    "text"
+                                                                                    ? "primary-button"
+                                                                                    : "secondary-button"
+                                                                            }
+                                                                            onClick={() =>
+                                                                                setAssignmentMode(
+                                                                                    "text"
+                                                                                )
+                                                                            }
+                                                                            disabled={
+                                                                                working
+                                                                            }
+                                                                        >
+                                                                            <Pencil
+                                                                                size={16}
+                                                                            />
+                                                                            Custom Text
+                                                                        </button>
+                                                                    </div>
 
-                                                                        <div className="schedule-actions">
-                                                                            <button
-                                                                                type="button"
-                                                                                className="primary-button"
-                                                                                disabled={
-                                                                                    working ||
-                                                                                    !specialText.trim()
+                                                                    {assignmentMode ===
+                                                                        "lector" ? (
+                                                                        <>
+                                                                            <label>
+                                                                                Select an
+                                                                                active
+                                                                                lector
+                                                                            </label>
+
+                                                                            <select
+                                                                                className="form-select"
+                                                                                value={
+                                                                                    manualLectorId
                                                                                 }
-                                                                                onClick={() =>
-                                                                                    saveSpecialText(
-                                                                                        item.id
+                                                                                onChange={(
+                                                                                    e
+                                                                                ) =>
+                                                                                    setManualLectorId(
+                                                                                        e
+                                                                                            .target
+                                                                                            .value
                                                                                     )
                                                                                 }
                                                                             >
-                                                                                Save
-                                                                                Custom
-                                                                                Text
-                                                                            </button>
+                                                                                <option value="">
+                                                                                    Choose a
+                                                                                    lector
+                                                                                </option>
 
-                                                                            <button
-                                                                                type="button"
-                                                                                className="secondary-button"
-                                                                                disabled={
-                                                                                    working ||
-                                                                                    !item.special_text
+                                                                                {activeLectors.map(
+                                                                                    (
+                                                                                        lector
+                                                                                    ) => (
+                                                                                        <option
+                                                                                            key={
+                                                                                                lector.id
+                                                                                            }
+                                                                                            value={
+                                                                                                lector.id
+                                                                                            }
+                                                                                        >
+                                                                                            {getLectorName(
+                                                                                                lector,
+                                                                                                lector.id
+                                                                                            )}
+                                                                                        </option>
+                                                                                    )
+                                                                                )}
+                                                                            </select>
+
+                                                                            <p className="field-hint">
+                                                                                Hard
+                                                                                scheduling
+                                                                                conflicts,
+                                                                                such as
+                                                                                consecutive
+                                                                                serving
+                                                                                days, are
+                                                                                still
+                                                                                checked by
+                                                                                the
+                                                                                backend.
+                                                                            </p>
+
+                                                                            <div className="schedule-actions">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="primary-button"
+                                                                                    disabled={
+                                                                                        working ||
+                                                                                        !manualLectorId
+                                                                                    }
+                                                                                    onClick={() =>
+                                                                                        saveManualAssignment(
+                                                                                            item.id
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    Save
+                                                                                    Assignment
+                                                                                </button>
+                                                                            </div>
+                                                                        </>
+                                                                    ) : (
+                                                                        <>
+                                                                            <label>
+                                                                                Enter Custom
+                                                                                Text
+                                                                            </label>
+
+                                                                            <input
+                                                                                type="text"
+                                                                                className="form-select"
+                                                                                value={
+                                                                                    specialText
                                                                                 }
-                                                                                onClick={() =>
-                                                                                    saveSpecialText(
-                                                                                        item.id,
-                                                                                        ""
+                                                                                onChange={(
+                                                                                    e
+                                                                                ) =>
+                                                                                    setSpecialText(
+                                                                                        e
+                                                                                            .target
+                                                                                            .value
                                                                                     )
                                                                                 }
-                                                                            >
-                                                                                Clear
-                                                                                Custom
-                                                                                Text
-                                                                            </button>
-                                                                        </div>
-                                                                    </>
-                                                                )}
+                                                                                maxLength={
+                                                                                    100
+                                                                                }
+                                                                                placeholder="e.g. Zone 1, Sunday School, Youth Group"
+                                                                                disabled={
+                                                                                    working
+                                                                                }
+                                                                            />
 
-                                                                <div className="schedule-actions">
-                                                                    <button
-                                                                        type="button"
-                                                                        className="secondary-button"
-                                                                        disabled={
-                                                                            working
-                                                                        }
-                                                                        onClick={
-                                                                            cancelEditing
-                                                                        }
-                                                                    >
-                                                                        Cancel
-                                                                    </button>
+                                                                            <p className="field-hint">
+                                                                                Custom text
+                                                                                replaces
+                                                                                the lector
+                                                                                name in this
+                                                                                existing
+                                                                                position.
+                                                                                Maximum 100
+                                                                                characters.
+                                                                            </p>
+
+                                                                            <div className="schedule-actions">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="primary-button"
+                                                                                    disabled={
+                                                                                        working ||
+                                                                                        !specialText.trim()
+                                                                                    }
+                                                                                    onClick={() =>
+                                                                                        saveSpecialText(
+                                                                                            item.id
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    Save
+                                                                                    Custom
+                                                                                    Text
+                                                                                </button>
+
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="secondary-button"
+                                                                                    disabled={
+                                                                                        working ||
+                                                                                        !item.special_text
+                                                                                    }
+                                                                                    onClick={() =>
+                                                                                        saveSpecialText(
+                                                                                            item.id,
+                                                                                            ""
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    Clear
+                                                                                    Custom
+                                                                                    Text
+                                                                                </button>
+                                                                            </div>
+                                                                        </>
+                                                                    )}
+
+                                                                    <div className="schedule-actions">
+                                                                        <button
+                                                                            type="button"
+                                                                            className="secondary-button"
+                                                                            disabled={
+                                                                                working
+                                                                            }
+                                                                            onClick={
+                                                                                cancelEditing
+                                                                            }
+                                                                        >
+                                                                            Cancel
+                                                                        </button>
+                                                                    </div>
                                                                 </div>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-                            </section>
-                        </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                </section>
+                            </div>
                         </div>,
                         document.body
                     )}

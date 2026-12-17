@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import MonthlyForm, FrozenDate
+from app.routers.auth import get_current_admin
 
 
 router = APIRouter(
@@ -104,7 +105,8 @@ def serialize_frozen_date(item: FrozenDate) -> dict:
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_frozen_date(
     frozen_data: FrozenDateCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin = Depends(get_current_admin)
 ):
     monthly_form = db.query(MonthlyForm).filter(
         MonthlyForm.id == frozen_data.monthly_form_id
@@ -189,7 +191,8 @@ def get_frozen_dates(
 def update_frozen_date(
     frozen_date_id: int,
     frozen_data: FrozenDateUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin = Depends(get_current_admin)
 ):
     frozen_date = db.query(FrozenDate).filter(
         FrozenDate.id == frozen_date_id
@@ -250,7 +253,8 @@ def update_frozen_date(
 @router.delete("/{frozen_date_id}")
 def delete_frozen_date(
     frozen_date_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin = Depends(get_current_admin)
 ):
     frozen_date = db.query(FrozenDate).filter(
         FrozenDate.id == frozen_date_id

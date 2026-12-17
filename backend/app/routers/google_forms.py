@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db, settings
+from app.routers.auth import get_current_admin
 from app.models import (
     MonthlyForm,
     Lector,
@@ -170,7 +171,8 @@ def set_google_form_accepting(monthly_form: MonthlyForm, accepting: bool):
 @router.post("/{monthly_form_id}/create")
 def create_google_form(
     monthly_form_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin = Depends(get_current_admin)
 ):
     monthly_form = db.query(MonthlyForm).filter(
         MonthlyForm.id == monthly_form_id
@@ -231,7 +233,8 @@ def create_google_form(
 @router.post("/{monthly_form_id}/sync-status")
 def sync_google_form_status(
     monthly_form_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _admin = Depends(get_current_admin)
 ):
     """Make the Google Form's accepting-responses state match is_open."""
     monthly_form = db.query(MonthlyForm).filter(

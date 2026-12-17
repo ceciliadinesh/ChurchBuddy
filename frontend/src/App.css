@@ -1646,3 +1646,36 @@ a {
     @apply font-sans;
   }
 }
+
+/* Mobile usability refinements */
+@media (max-width: 760px) {
+  .admin-sidebar {
+    width: min(86vw, 300px);
+    max-width: 300px;
+    padding-top: max(20px, env(safe-area-inset-top));
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sidebar-link {
+    min-height: 46px;
+  }
+
+  .sidebar-close {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .admin-content {
+    min-width: 0;
+    width: 100%;
+    overflow-x: hidden;
+  }
+}
+
+@media (max-width: 380px) {
+  .admin-sidebar {
+    width: 90vw;
+  }
+}
