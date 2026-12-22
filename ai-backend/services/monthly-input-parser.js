@@ -110,7 +110,7 @@ function parseSpecialServices(text, month, year) {
             }
 
             const remainder = line.slice(dateMatch.index + dateMatch[0].length).replace(/^[:,-]\s*/, "");
-if (remainder && /\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(remainder)) {
+if (remainder && /(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b)/i.test(remainder)) {
     addServicesFromLine(remainder, currentDate, entries, warnings);
 }            continue;
         }
@@ -126,7 +126,7 @@ if (remainder && /\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(remainder)) {
 }
 
 function addServicesFromLine(line, date, entries, warnings) {
-    const timePattern = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/gi;
+    const timePattern = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/gi;
     const matches = [...line.matchAll(timePattern)];
 
     if (!matches.length) {
@@ -138,14 +138,20 @@ function addServicesFromLine(line, date, entries, warnings) {
         const match = matches[i];
         const hour = Number(match[1]);
         const minute = Number(match[2] || 0);
-        const meridiem = match[3].toLowerCase();
+        const meridiem = (match[3] || "").toLowerCase();
+        const is24Hour = !meridiem && match[2] !== undefined;
 
-        if (hour < 1 || hour > 12 || minute > 59) {
+        if (
+            minute > 59 ||
+            (is24Hour ? hour > 23 : hour < 1 || hour > 12)
+        ) {
             warnings.push(`Invalid Mass time: ${match[0]}`);
             continue;
         }
 
-        const normalizedHour = hour % 12 + (meridiem === "pm" ? 12 : 0);
+        const normalizedHour = is24Hour
+            ? hour
+            : hour % 12 + (meridiem === "pm" ? 12 : 0);
         const time = `${String(normalizedHour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 
         const start = match.index + match[0].length;

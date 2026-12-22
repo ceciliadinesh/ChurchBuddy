@@ -31,6 +31,33 @@ function getList(data) {
   return Array.isArray(data) ? data : data?.items || [];
 }
 
+function normalizeDate(value) {
+  return value ? String(value).slice(0, 10) : "";
+}
+
+function formatFrozenDate(value) {
+  const date = normalizeDate(value);
+  if (!date) return "Date unavailable";
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function isAssignmentFrozen(assignment, frozenDates) {
+  const date = normalizeDate(assignment.assignment_date);
+  const time = String(assignment.mass_time || "").trim().toUpperCase();
+
+  return frozenDates.some((frozen) => {
+    if (normalizeDate(frozen.frozen_date) !== date) return false;
+    const frozenTime = String(frozen.frozen_time || "").trim().toUpperCase();
+    return frozenTime === "ALL DAY" || frozenTime === time;
+  });
+}
+
 /**
  * Handles common API formats:
  * month: 1, "1", "January", "jan"
@@ -335,6 +362,7 @@ export default function AdminDashboard() {
   const [forms, setForms] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [submissions, setSubmissions] = useState([]);
+  const [frozenDates, setFrozenDates] = useState([]);
 
   const [selectedForm, setSelectedForm] = useState("");
 
@@ -362,6 +390,7 @@ export default function AdminDashboard() {
         setSelectedForm("");
         setAssignments([]);
         setSubmissions([]);
+        setFrozenDates([]);
         return;
       }
 
@@ -376,13 +405,15 @@ export default function AdminDashboard() {
 
       setSelectedForm(formId);
 
-      const [assignmentData, submissionData] = await Promise.all([
+      const [assignmentData, submissionData, frozenData] = await Promise.all([
         apiGet(`/assignments/${formId}`),
         apiGet(`/availability/monthly-form/${formId}`),
+        apiGet(`/frozen-dates/${formId}`),
       ]);
 
       setAssignments(getList(assignmentData));
       setSubmissions(getList(submissionData));
+      setFrozenDates(getList(frozenData));
     } catch (err) {
       setError(err.message || "Could not load the dashboard.");
     } finally {
@@ -401,19 +432,22 @@ export default function AdminDashboard() {
     if (!formId) {
       setAssignments([]);
       setSubmissions([]);
+      setFrozenDates([]);
       return;
     }
 
     setMonthLoading(true);
 
     try {
-      const [assignmentData, submissionData] = await Promise.all([
+      const [assignmentData, submissionData, frozenData] = await Promise.all([
         apiGet(`/assignments/${formId}`),
         apiGet(`/availability/monthly-form/${formId}`),
+        apiGet(`/frozen-dates/${formId}`),
       ]);
 
       setAssignments(getList(assignmentData));
       setSubmissions(getList(submissionData));
+      setFrozenDates(getList(frozenData));
     } catch (err) {
       setError(err.message || "Could not load this month's information.");
     } finally {
@@ -422,23 +456,76 @@ export default function AdminDashboard() {
   }
 
   const activeLectors = useMemo(
-    () => lectors.filter((lector) => lector.is_active).length,
-    [lectors]
+    () => new Set(
+      submissions
+        .map((submission) => Number(submission.lector_id))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    ).size,
+    [submissions]
+  );
+
+  const eligibleAssignments = useMemo(
+    () => assignments.filter((item) => !isAssignmentFrozen(item, frozenDates)),
+    [assignments, frozenDates]
   );
 
   const assignedPositions = useMemo(
-    () => assignments.filter((item) => item.lector_id !== null && item.lector_id !== undefined).length,
-    [assignments]
+    () => eligibleAssignments.filter((item) => item.lector_id !== null && item.lector_id !== undefined).length,
+    [eligibleAssignments]
   );
 
   const unfilledPositions = useMemo(
-    () => assignments.filter((item) => item.lector_id === null || item.lector_id === undefined).length,
-    [assignments]
+    () => eligibleAssignments.filter((item) => item.lector_id === null || item.lector_id === undefined).length,
+    [eligibleAssignments]
   );
 
-  const progress = assignments.length
-    ? (assignedPositions / assignments.length) * 100
+  const progress = eligibleAssignments.length
+    ? (assignedPositions / eligibleAssignments.length) * 100
     : 0;
+
+  const frozenDateGroups = useMemo(() => {
+    const grouped = new Map();
+
+    frozenDates.forEach((item) => {
+      const date = normalizeDate(item.frozen_date);
+      if (!date) return;
+
+      if (!grouped.has(date)) {
+        grouped.set(date, { date, times: new Set(), missingNote: false });
+      }
+
+      const group = grouped.get(date);
+      const time = String(item.frozen_time || "").trim();
+      if (time) group.times.add(time);
+
+      if (!String(item.reason || "").trim()) {
+        group.missingNote = true;
+      }
+    });
+
+    return [...grouped.values()]
+      .map((group) => ({ ...group, times: [...group.times] }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [frozenDates]);
+
+  const frozenDatesMissingNotes = frozenDateGroups.filter(
+    (group) => group.missingNote
+  );
+
+  const frozenWeekdayData = useMemo(() => {
+    const labels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const counts = Array(7).fill(0);
+
+    frozenDateGroups.forEach((group) => {
+      const day = new Date(`${group.date}T00:00:00Z`).getUTCDay();
+      counts[day] += 1;
+    });
+
+    return labels.map((label, index) => ({
+      label,
+      value: counts[index],
+    }));
+  }, [frozenDateGroups]);
 
   // Chart data: how many submissions list each weekday as available
   const dayData = useMemo(() => {
@@ -485,7 +572,7 @@ export default function AdminDashboard() {
       value: activeLectors,
       icon: UsersRound,
       color: "rose",
-      note: "Currently active members",
+      note: "Submitted availability for this month",
     },
     {
       label: "Monthly Forms",
@@ -597,6 +684,10 @@ export default function AdminDashboard() {
                 <EmptyState icon={ClipboardCheck}>
                   No assignment positions found for this monthly form yet.
                 </EmptyState>
+              ) : eligibleAssignments.length === 0 ? (
+                <EmptyState icon={CalendarCheck}>
+                  All assignment positions are on frozen dates for this month.
+                </EmptyState>
               ) : (
                 <div className="dashboard-progress-content">
                   <div className="dashboard-progress-summary">
@@ -613,7 +704,7 @@ export default function AdminDashboard() {
                     <div className="dashboard-progress-count">
                       <strong>
                         {assignedPositions}
-                        <span> / {assignments.length}</span>
+                        <span> / {eligibleAssignments.length}</span>
                       </strong>
                       <small>Filled positions</small>
                     </div>
@@ -642,11 +733,54 @@ export default function AdminDashboard() {
                       <span className="progress-dot empty-dot" />
                       {unfilledPositions} Unfilled
                     </span>
-                    <span>{assignments.length} Total positions</span>
+                    <span>{eligibleAssignments.length} Eligible positions</span>
                   </div>
                 </div>
               )}
             </section>
+          </div>
+
+          <div className="dashboard-charts-grid dashboard-frozen-overview">
+            <ChartCard
+              title="Frozen dates by weekday"
+              description={`${frozenDateGroups.length} unique frozen dates this month`}
+              icon={CalendarCheck}
+            >
+              {frozenDateGroups.length ? (
+                <ColumnChart data={frozenWeekdayData} />
+              ) : (
+                <p className="chart-empty">No frozen dates recorded for this month.</p>
+              )}
+            </ChartCard>
+
+            <ChartCard
+              title="Frozen date details"
+              description="Dates and frozen Mass times"
+              icon={CalendarCheck}
+            >
+              <div className="dashboard-frozen-summary">
+                <strong>{frozenDateGroups.length}</strong>
+                <span>Total unique dates</span>
+              </div>
+              {frozenDateGroups.length ? (
+                <ul className="dashboard-frozen-list">
+                  {frozenDateGroups.map((group) => (
+                    <li key={group.date}>
+                      <strong>{formatFrozenDate(group.date)}</strong>
+                      <p>{group.times.length ? group.times.join(" · ") : "Time not specified"}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="dashboard-frozen-empty">No frozen dates recorded.</p>
+              )}
+              {frozenDatesMissingNotes.length > 0 && (
+                <div className="dashboard-frozen-warning" role="alert">
+                  <strong>Notes needed</strong>
+                  <span>{frozenDatesMissingNotes.map((group) => formatFrozenDate(group.date)).join(" · ")}</span>
+                </div>
+              )}
+            </ChartCard>
           </div>
 
           {/* Charts */}
@@ -657,13 +791,15 @@ export default function AdminDashboard() {
               icon={ClipboardCheck}
               className="chart-card-ring"
             >
-              {assignments.length === 0 ? (
-                <p className="chart-empty">No positions to chart yet.</p>
+              {eligibleAssignments.length === 0 ? (
+                <p className="chart-empty">
+                  {assignments.length ? "All positions are frozen for this month." : "No positions to chart yet."}
+                </p>
               ) : (
                 <div className="chart-ring-layout">
                   <RingChart
                     value={assignedPositions}
-                    total={assignments.length}
+                    total={eligibleAssignments.length}
                     centerLabel="filled"
                     color="#829b88"
                   />
@@ -695,28 +831,28 @@ export default function AdminDashboard() {
 
             <ChartCard
               title="Submission response"
-              description="Active lectors who have replied"
+              description="Monthly submissions compared with the full lector list"
               icon={UsersRound}
               className="chart-card-ring"
             >
-              {activeLectors === 0 ? (
-                <p className="chart-empty">No active lectors yet.</p>
+              {lectors.length === 0 ? (
+                <p className="chart-empty">No lectors have been added yet.</p>
               ) : (
                 <div className="chart-ring-layout">
                   <RingChart
-                    value={submissions.length}
-                    total={activeLectors}
+                    value={activeLectors}
+                    total={lectors.length}
                     centerLabel="replied"
                     color="#8d80a9"
                   />
                   <ul className="chart-legend">
                     <li>
                       <span className="progress-dot lavender-dot" />
-                      Submitted <strong>{submissions.length}</strong>
+                      Submitted <strong>{activeLectors}</strong>
                     </li>
                     <li>
                       <span className="progress-dot empty-dot" />
-                      Active lectors <strong>{activeLectors}</strong>
+                      Total lectors <strong>{lectors.length}</strong>
                     </li>
                   </ul>
                 </div>

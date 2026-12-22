@@ -720,13 +720,9 @@ def delete_all_assignments(
     db: Session = Depends(get_db)
 ):
     """
-    Full reset of the month's schedule:
-
-    1. Deletes EVERY assignment position: normal, manual, protected,
-       custom text, and positions inside frozen slots.
-    2. Deletes every FrozenDate row (date, time and note).
-    3. Clears the text of every SundaySlotNote. The rows are kept so
-       the Sunday 7:30 AM / 9:45 AM "+ Add note" buttons still appear.
+    Delete all assignment positions for the month.
+    Frozen dates and their notes are always preserved.
+    Sunday slot note text is cleared; the rows remain.
     """
 
     ensure_monthly_form_exists(db, monthly_form_id)
@@ -735,10 +731,6 @@ def delete_all_assignments(
 
         deleted_assignments = db.query(Assignment).filter(
             Assignment.monthly_form_id == monthly_form_id
-        ).delete(synchronize_session=False)
-
-        deleted_frozen = db.query(FrozenDate).filter(
-            FrozenDate.monthly_form_id == monthly_form_id
         ).delete(synchronize_session=False)
 
         cleared_notes = db.query(SundaySlotNote).filter(
@@ -757,13 +749,13 @@ def delete_all_assignments(
 
     return {
         "message": (
-            f"Deleted {deleted_assignments} assignment positions, "
-            f"{deleted_frozen} frozen dates and cleared "
-            f"{cleared_notes} Sunday notes."
+            f"Deleted {deleted_assignments} assignment positions. "
+            f"Frozen dates and notes were preserved. "
+            f"Cleared {cleared_notes} Sunday notes."
         ),
         "monthly_form_id": monthly_form_id,
         "deleted": deleted_assignments,
-        "deleted_frozen_dates": deleted_frozen,
+        "deleted_frozen_dates": 0,
         "cleared_sunday_notes": cleared_notes
     }
 

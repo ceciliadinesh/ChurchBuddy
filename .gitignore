@@ -57,3 +57,20 @@ frontend/src/pages/MonthlyScheduling.txt
 
 # Debug backups
 *.debug-backup
+
+# Local dependencies and environments
+node_modules/
+**/node_modules/
+.venv/
+**/.venv/
+.venv310/
+dist/
+.env
+.env.*
+!.env.example
+
+# Local backups and temporary files
+*.bak
+*.backup*
+*.log
+.DS_Store

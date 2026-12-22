@@ -358,6 +358,28 @@ export default function MonthlyScheduling() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // Refresh frozen dates when returning to the schedule or browser tab.
+    useEffect(() => {
+        if (!selectedId) return undefined;
+
+        const refreshFrozenDates = () => {
+            if (document.visibilityState === "visible") {
+                loadFrozenDates(selectedId).catch((err) =>
+                    console.error("Could not refresh frozen dates:", err)
+                );
+            }
+        };
+
+        window.addEventListener("focus", refreshFrozenDates);
+        document.addEventListener("visibilitychange", refreshFrozenDates);
+
+        return () => {
+            window.removeEventListener("focus", refreshFrozenDates);
+            document.removeEventListener("visibilitychange", refreshFrozenDates);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedId]);
+
     // Remember "Done Freezing" per monthly form
     useEffect(() => {
         if (!selectedId) {
@@ -596,18 +618,31 @@ export default function MonthlyScheduling() {
     const showScheduling = Boolean(selectedForm) && isClosed;
     const scheduleUnlocked = showScheduling && freezeDone;
 
+    const isFrozenAssignment = (item) => {
+        const date = getDateOnly(
+            item.assignment_date || item.slot_date || item.date ||
+            item.mass_slot?.slot_date || item.mass_slot?.date
+        );
+        return Boolean(date && isSlotFrozen(
+            frozenDates, date, formatMassTime(getMassTime(item))
+        ));
+    };
+
+    const frozenPositions = assignments.filter(isFrozenAssignment).length;
     const filled = assignments.filter(
-        (item) => item.lector_id != null || Boolean(item.special_text)
+        item => !isFrozenAssignment(item) &&
+            (item.lector_id != null || Boolean(item.special_text))
     ).length;
-
     const unfilled = assignments.filter(
-        (item) => item.lector_id == null && !item.special_text
+        item => !isFrozenAssignment(item) &&
+            item.lector_id == null && !item.special_text
     ).length;
 
-    const progress =
-        assignments.length > 0
-            ? Math.round((filled / assignments.length) * 100)
-            : 0;
+    const totalPositions = assignments.length;
+    const requiredPositions = Math.max(0, totalPositions - frozenPositions);
+    const progress = requiredPositions > 0
+        ? Math.round(filled / requiredPositions * 100)
+        : 100;
 
     const calendarWeeks = useMemo(
         () =>
@@ -642,6 +677,15 @@ export default function MonthlyScheduling() {
     }, [selectedDay, calendarWeeks]);
 
     const selectedDayItems = selectedDayCell?.items || [];
+
+    // Do not display normal lector positions during frozen times.
+    const visibleSelectedDayItems = useMemo(
+        () => selectedDayItems.filter(item => {
+            const itemTime = formatMassTime(getMassTime(item));
+            return !isSlotFrozen(frozenDates, selectedDay, itemTime);
+        }),
+        [selectedDayItems, frozenDates, selectedDay]
+    );
     const selectedDaySundaySlots = selectedDayCell?.sundaySlots || [];
 
     // A date can have several frozen times
@@ -1291,22 +1335,24 @@ export default function MonthlyScheduling() {
 
                     <div className="date-chips">
                         {frozenDates.map((item) => (
-                            <button
-                                type="button"
-                                className="date-chip"
-                                key={item.id}
-                                disabled={working || freezeDone}
-                                onClick={() => removeFrozenDate(item.id)}
-                                title={
-                                    freezeDone
-                                        ? "Click Edit Frozen Dates to remove"
-                                        : "Remove frozen date"
-                                }
-                            >
-                                {getDateOnly(item.frozen_date)} ·{" "}
-                                {getFrozenTime(item)}
-                                {!freezeDone && <X size={14} />}
-                            </button>
+                            <details className="date-chip" key={item.id}>
+                                <summary style={{ cursor: "pointer" }}>
+                                    {getDateOnly(item.frozen_date)}
+                                </summary>
+                                <div style={{ padding: "8px 4px", fontSize: "0.85em" }}>
+                                    <div>Mass Time: {getFrozenTime(item)}</div>
+                                    <div>Date Note: {item.reason || "No note added"}</div>
+                                    {!freezeDone && (
+                                        <button
+                                            type="button"
+                                            onClick={() => removeFrozenDate(item.id)}
+                                            disabled={working}
+                                        >
+                                            <X size={14} /> Remove
+                                        </button>
+                                    )}
+                                </div>
+                            </details>
                         ))}
                     </div>
 
@@ -1413,13 +1459,19 @@ export default function MonthlyScheduling() {
                         <div className="summary-card">
                             <CalendarDays size={20} />
                             <span>Total Positions</span>
-                            <strong>{assignments.length}</strong>
+                            <strong>{totalPositions}</strong>
                         </div>
 
                         <div className="summary-card">
                             <CheckCircle2 size={20} />
                             <span>Filled Positions</span>
                             <strong>{filled}</strong>
+                        </div>
+
+                        <div className="summary-card">
+                            <CalendarDays size={20} />
+                            <span>Frozen Positions</span>
+                            <strong>{frozenPositions}</strong>
                         </div>
 
                         <div className="summary-card">
@@ -1507,18 +1559,24 @@ export default function MonthlyScheduling() {
 
                                         // Only positions NOT in a frozen time are shown
                                         // and counted as normal.
-                                        const openItems = cell.items.filter(
-                                            (item) =>
-                                                !frozenTimes.has(
-                                                    formatMassTime(
-                                                        getMassTime(item)
+                                        const wholeDayFrozen =
+                                            frozenTimes.has("ALL DAY");
+
+                                        const openItems = wholeDayFrozen
+                                            ? []
+                                            : cell.items.filter(
+                                                (item) =>
+                                                    !frozenTimes.has(
+                                                        formatMassTime(
+                                                            getMassTime(item)
+                                                        )
                                                     )
-                                                )
-                                        );
+                                            );
 
                                         const fullyFrozen =
-                                            frozenForDay.length > 0 &&
-                                            openItems.length === 0;
+                                            wholeDayFrozen ||
+                                            (frozenForDay.length > 0 &&
+                                                openItems.length === 0);
 
                                         const total = openItems.length;
 
@@ -1588,8 +1646,11 @@ export default function MonthlyScheduling() {
                                                             key={`frozen-${f.id}`}
                                                         >
                                                             <span className="cal-line cal-line-frozen">
-                                                                {getFrozenTime(f)} —{" "}
-                                                                {f.reason || "Frozen"}
+                                                                <strong>
+                                                                    Frozen · {getFrozenTime(f)}
+                                                                </strong>
+                                                                {" — Date Note: "}
+                                                                {f.reason || "No note added"}
                                                             </span>
                                                         </div>
                                                     ))}
@@ -1964,6 +2025,11 @@ export default function MonthlyScheduling() {
                                                             }
                                                             disabled={working}
                                                         >
+                                                            {frozenTimeDraft === "ALL DAY" && (
+                                                                <option value="ALL DAY">
+                                                                    ALL DAY
+                                                                </option>
+                                                            )}
                                                             {ROSTER_SLOTS.map((time) => (
                                                                 <option
                                                                     key={time}
@@ -2042,14 +2108,22 @@ export default function MonthlyScheduling() {
                                                 ) : (
                                                     <div style={{ width: "100%" }}>
                                                         <p style={{ margin: 0 }}>
+                                                            <strong>Frozen Date:</strong>{" "}
+                                                            {getDateOnly(fd.frozen_date)}
+                                                            {" · "}
                                                             <strong>
-                                                                Frozen Date Note (
-                                                                {getFrozenTime(fd)}
-                                                                ):
+                                                                Date Note ({getFrozenTime(fd)}):
                                                             </strong>{" "}
-                                                            {fd.reason ||
-                                                                "No note added."}
+                                                            {fd.reason || "No note added."}
                                                         </p>
+
+                                                        {getFrozenTime(fd) === "ALL DAY" && (
+                                                            <p className="field-hint" style={{ marginTop: 10 }}>
+                                                                Special Mass / Community Service — this entire
+                                                                date is frozen. The service details are shown
+                                                                in the schedule. No lector assignment is required.
+                                                            </p>
+                                                        )}
 
                                                         <div
                                                             className="schedule-actions"
@@ -2077,14 +2151,14 @@ export default function MonthlyScheduling() {
                                         ))}
 
                                         {/* NORMAL ASSIGNMENT POSITIONS */}
-                                        {selectedDayItems.length === 0 ? (
+                                        {visibleSelectedDayItems.length === 0 ? (
                                             <p className="empty-state">
                                                 No normal assignment positions on this
                                                 date.
                                             </p>
                                         ) : (
                                             <div className="calendar-mass-list">
-                                                {selectedDayItems.map((item) => {
+                                                {visibleSelectedDayItems.map((item) => {
                                                     const isEditing =
                                                         editingAssignmentId === item.id;
 

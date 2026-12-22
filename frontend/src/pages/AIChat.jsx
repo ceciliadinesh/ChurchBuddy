@@ -14,12 +14,7 @@ export default function AIChat() {
   const [forms, setForms] = useState([]);
   const [selectedFormId, setSelectedFormId] = useState("");
   const [formsLoading, setFormsLoading] = useState(true);
-  const [availabilityPreview, setAvailabilityPreview] = useState([]);
-  const [selectedEntries, setSelectedEntries] = useState([]);
-  const [submissionArmed, setSubmissionArmed] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [uploadFile, setUploadFile] = useState(null);
-  const [submissionMessage, setSubmissionMessage] = useState("");
   const [extractedText, setExtractedText] = useState("");
   const conversationEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -47,10 +42,18 @@ export default function AIChat() {
         setForms(formList);
 
         if (formList.length) {
-          const december2026 = formList.find(
-            item => Number(item.month) === 12 && Number(item.year) === 2026
+          const today = new Date();
+          const currentKey = today.getFullYear() * 100 + today.getMonth() + 1;
+          const formKey = item => Number(item.year) * 100 + Number(item.month);
+          const orderedForms = [...formList].sort(
+            (a, b) => formKey(a) - formKey(b)
           );
-          setSelectedFormId(String((december2026 || formList[0]).id));
+          const defaultMonthlyForm =
+            orderedForms.find(item => formKey(item) === currentKey) ||
+            orderedForms.find(item => formKey(item) > currentKey) ||
+            orderedForms[orderedForms.length - 1];
+
+          setSelectedFormId(String(defaultMonthlyForm.id));
         }
       } catch (err) {
         setError(err.message || "Could not load monthly forms.");
@@ -64,7 +67,7 @@ export default function AIChat() {
 
   useEffect(() => {
     conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, loading, availabilityPreview, extractedText]);
+  }, [messages, loading, extractedText]);
 
   const selectedForm = forms.find(item => String(item.id) === selectedFormId);
   const monthLabel = selectedForm
@@ -75,28 +78,24 @@ export default function AIChat() {
     setMessages(previous => [...previous, { id: Date.now(), role: "assistant", content }]);
   }
 
-  async function extractAvailability(fileToExtract = uploadFile) {
+  async function extractSpecialServices(fileToExtract = uploadFile) {
     const token = sessionStorage.getItem("admin_token");
     if (!token) {
       setError("Please log in to ChurchBuddy Admin first.");
       return;
     }
     if (!selectedFormId || !fileToExtract) {
-      setError("Select a monthly form and an availability file first.");
+      setError("Select a month and a document first.");
       return;
     }
 
     setError("");
-    setSubmissionMessage("");
-    setAvailabilityPreview([]);
-    setSelectedEntries([]);
-    setSubmissionArmed(false);
     setExtractedText("");
     setLoading(true);
 
     setMessages(previous => [
       ...previous,
-      { id: Date.now(), role: "user", content: `Please extract this monthly availability file: ${fileToExtract.name}`, fileName: fileToExtract.name }
+      { id: Date.now(), role: "user", content: `Please read this monthly Special Mass and Community Service document: ${fileToExtract.name}`, fileName: fileToExtract.name }
     ]);
     setUploadFile(null);
 
@@ -116,87 +115,29 @@ export default function AIChat() {
         throw new Error(data.error || data.detail || "Could not extract availability.");
       }
 
-      const entries = Array.isArray(data.preview) ? data.preview : [];
-      setAvailabilityPreview(entries);
       setExtractedText(data.extractedText || data.extracted_text || "");
-      const note = entries.length
-        ? `I've extracted ${entries.length} availability entries for ${monthLabel}. Review the entries below. Nothing has been submitted yet.`
-        : (data.extractedText || data.extracted_text)
-          ? "I've read the document. It doesn't contain numbered lector availability entries, but you can now ask me questions about its contents without uploading it again."
-          : "The file was processed, but no readable text was returned.";
+      const specialSaved = Number(data.specialServicesSaved || 0);
+      const specialFound = Number(data.specialServicesFound || 0);
+      const specialNote = specialSaved
+        ? ` Saved ${specialSaved} Special Mass/Community Service entries to the ${monthLabel} schedule as frozen dates.`
+        : specialFound
+          ? ` Found ${specialFound} Special Mass/Community Service entries, but none were newly saved (they may already exist).`
+          : "";
+
+      const readableText = data.extractedText || data.extracted_text;
+      const note = specialSaved
+        ? `I've read the document and saved ${specialSaved} Special Mass/Community Service entries to the ${monthLabel} schedule as frozen dates.`
+        : specialFound
+          ? `I've read the document and found ${specialFound} Special Mass/Community Service entries. They were already saved in the ${monthLabel} schedule.`
+          : readableText
+            ? `I've read the document, but found no Special Mass or Community Service entries for ${monthLabel}. You can still ask me questions about its contents.`
+            : `The file was processed, but no readable text was returned.`;
       addAssistantMessage(note);
     } catch (err) {
-      setError(err.message || "Could not extract availability.");
+      setError(err.message || "Could not read the Special Mass document.");
       addAssistantMessage("I couldn't extract that file. Please check the file format and try again.");
     } finally {
       setLoading(false);
-    }
-  }
-
-  function toggleEntry(index, checked) {
-    setSelectedEntries(current =>
-      checked ? [...current, index] : current.filter(item => item !== index)
-    );
-    setSubmissionArmed(false);
-  }
-
-  async function submitAvailability() {
-    if (!submissionArmed) {
-      setSubmissionArmed(true);
-      return;
-    }
-
-    const token = sessionStorage.getItem("admin_token");
-    if (!token) {
-      setError("Please log in to ChurchBuddy Admin first.");
-      return;
-    }
-
-    const submissions = selectedEntries
-      .map(index => availabilityPreview[index])
-      .filter(entry => entry?.ready_for_submission === true)
-      .map(entry => entry.submission_payload);
-
-    if (!submissions.length || submissions.length !== selectedEntries.length) {
-      setError("Select only entries marked ready for submission.");
-      return;
-    }
-
-    setError("");
-    setSubmissionMessage("");
-    setSubmitting(true);
-
-    try {
-      const response = await fetch(`${API_URL}/api/availability/submit`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          confirm: true,
-          monthlyFormId: Number(selectedFormId),
-          submissions
-        })
-      });
-      const data = await response.json();
-
-      if (!response.ok || data.saved !== true) {
-        throw new Error(data.error || data.detail || "Availability was not saved.");
-      }
-
-      const success = `Successfully submitted ${data.submitted_count ?? submissions.length} availability records.`;
-      setSubmissionMessage(success);
-      addAssistantMessage(success);
-      setSelectedEntries([]);
-      setSubmissionArmed(false);
-      setAvailabilityPreview([]);
-      setExtractedText("");
-    } catch (err) {
-      setError(err.message || "Availability was not saved.");
-      setSubmissionArmed(false);
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -204,7 +145,7 @@ export default function AIChat() {
     event.preventDefault();
 
     if (uploadFile) {
-      await extractAvailability(uploadFile);
+      await extractSpecialServices(uploadFile);
       return;
     }
 
@@ -257,17 +198,6 @@ export default function AIChat() {
           downloads: Array.isArray(data.downloads) ? data.downloads : []
         }
       ]);
-      if (data.monthlyInputPreview) {
-        setMessages(previous => [
-          ...previous,
-          {
-            id: Date.now() + 1,
-            role: "assistant",
-            content: "Monthly planning information was prepared as a preview below."
-          }
-        ]);
-        setAvailabilityPreview([]);
-      }
     } catch (err) {
       setError(err.message || "Something went wrong.");
     } finally {
@@ -318,7 +248,6 @@ export default function AIChat() {
     const file = event.target.files?.[0] || null;
     setUploadFile(file);
     setError("");
-    setSubmissionArmed(false);
     event.target.value = "";
   }
 
@@ -341,8 +270,7 @@ export default function AIChat() {
             <p className="cb-eyebrow">MONTHLY WORKFLOW · AI ASSISTANT</p>
             <h1>Planning, <em>made simpler.</em></h1>
             <p className="cb-subtitle">
-              Chat about lector availability, monthly assignments and special services.
-              Attach a file whenever you need ChurchBuddy to extract information.
+              Chat with ChurchBuddy and upload monthly documents to extract Special Masses and Community Services.
             </p>
           </div>
           <div className="cb-month-picker">
@@ -352,13 +280,11 @@ export default function AIChat() {
               value={selectedFormId}
               onChange={event => {
                 setSelectedFormId(event.target.value);
-                setAvailabilityPreview([]);
-                setSelectedEntries([]);
                 setExtractedText("");
                 setMessages([]);
                 setError("");
               }}
-              disabled={formsLoading || forms.length === 0 || loading || submitting}
+              disabled={formsLoading || forms.length === 0 || loading}
             >
               {forms.length === 0 && (
                 <option value="">
@@ -396,18 +322,6 @@ export default function AIChat() {
             >
               AI Conversation
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "review"}
-              className={activeTab === "review" ? "active" : ""}
-              onClick={() => setActiveTab("review")}
-            >
-              Extraction Review
-              {availabilityPreview.length > 0 && (
-                <span className="cb-tab-count">{availabilityPreview.length}</span>
-              )}
-            </button>
           </div>
 
           {activeTab === "chat" && (
@@ -417,11 +331,8 @@ export default function AIChat() {
                 <span className="cb-welcome-flower">✿</span>
                 <p className="cb-eyebrow">A LITTLE HELP, RIGHT HERE</p>
                 <h2>How can I help you today?</h2>
-                <p>Ask about lector records, paste availability, or attach your monthly roster.</p>
+                <p>Ask a question or attach your monthly Special Mass and Community Service document.</p>
                 <div className="cb-suggestions">
-                  <button type="button" onClick={() => setQuestion("Show me the lector availability for this month.")}>
-                    Show lector availability <span>↗</span>
-                  </button>
                   <button type="button" onClick={() => setQuestion("Help me organise the special Masses for this month.")}>
                     Organise special Masses <span>↗</span>
                   </button>
@@ -484,110 +395,7 @@ export default function AIChat() {
           </div>
           )}
 
-          {activeTab === "review" && (
-            <div className="cb-review-panel">
-              {extractedText || availabilityPreview.length > 0 ? (
-                <>
-            {extractedText && (
-              <details className="cb-extracted-text">
-                <summary>View extracted source text</summary>
-                <pre>{extractedText}</pre>
-              </details>
-            )}
-
-            {availabilityPreview.length > 0 && (
-              <section className="cb-inline-preview">
-                <div className="cb-preview-heading">
-                  <div>
-                    <p className="cb-eyebrow">EXTRACTION PREVIEW</p>
-                    <h3>Review availability entries</h3>
-                    <p>Choose only entries marked ready. Nothing is saved until you confirm.</p>
-                  </div>
-                  <span className="cb-count">{availabilityPreview.length} found</span>
-                </div>
-
-                <div className="cb-entry-list">
-                  {availabilityPreview.map((entry, index) => (
-                    <article className="cb-entry-card" key={`${entry.source_number ?? index}-${index}`}>
-                      <label className="cb-entry-top">
-                        <input
-                          type="checkbox"
-                          checked={selectedEntries.includes(index)}
-                          disabled={!entry.ready_for_submission || submitting}
-                          onChange={event => toggleEntry(index, event.target.checked)}
-                        />
-                        <span className="cb-entry-name">
-                          {entry.matched_name || entry.source_name || `Entry ${index + 1}`}
-                        </span>
-                        <span className={`cb-entry-status ${entry.ready_for_submission ? "ready" : "review"}`}>
-                          {entry.ready_for_submission ? "Ready" : "Needs review"}
-                        </span>
-                      </label>
-                      <div className="cb-entry-details">
-                        <span><b>Submitted name</b>{entry.source_name || "—"}</span>
-                        <span><b>Availability</b>{entry.day_availability || entry.available_days?.join(", ") || "—"}</span>
-                        <span><b>Mass preference</b>{entry.mass_preference || "Review"}</span>
-                        <span><b>Responsibilities</b>{entry.responsibilities?.join(", ") || "Confirm"}</span>
-                      </div>
-                      {entry.warnings?.length > 0 && (
-                        <ul className="cb-entry-warnings">
-                          {entry.warnings.map((warning, warningIndex) => <li key={warningIndex}>{warning}</li>)}
-                        </ul>
-                      )}
-                      {entry.submission_payload && (
-                        <details className="cb-payload-details">
-                          <summary>View submission data</summary>
-                          <pre>{JSON.stringify(entry.submission_payload, null, 2)}</pre>
-                        </details>
-                      )}
-                    </article>
-                  ))}
-                </div>
-
-                <div className="cb-submit-row">
-                  <span>{selectedEntries.length} ready entr{selectedEntries.length === 1 ? "y" : "ies"} selected</span>
-                  <button
-                    type="button"
-                    className="cb-submit-button"
-                    onClick={submitAvailability}
-                    disabled={submitting || selectedEntries.length === 0}
-                  >
-                    {submitting
-                      ? "Submitting…"
-                      : submissionArmed
-                        ? `Confirm submission of ${selectedEntries.length}`
-                        : `Review ${selectedEntries.length} for submission`}
-                  </button>
-                </div>
-                {submissionArmed && (
-                  <p className="cb-confirm-note">
-                    Click confirm again to permanently submit these selected records.
-                  </p>
-                )}
-              </section>
-            )}
-
-                  {availabilityPreview.length === 0 && (
-                    <p className="cb-review-empty">
-                      The document was read, but no availability entries were detected.
-                      You can still ask ChurchBuddy questions about it in AI Conversation.
-                    </p>
-                  )}
-                </>
-              ) : (
-                <div className="cb-review-empty">
-                  <h3>No document extracted yet</h3>
-                  <p>Attach a PDF, Excel file or image in AI Conversation to see its extracted text and availability review here.</p>
-                  <button type="button" onClick={() => setActiveTab("chat")}>
-                    Go to AI Conversation
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
           {error && <div className="cb-error" role="alert">{error}</div>}
-          {submissionMessage && <div className="cb-success">{submissionMessage}</div>}
 
           {activeTab === "chat" && (
           <>
@@ -603,7 +411,7 @@ export default function AIChat() {
               onChange={event => setQuestion(event.target.value)}
               placeholder={`Message ChurchBuddy about ${monthLabel}…`}
               rows={2}
-              disabled={loading || submitting}
+              disabled={loading}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
@@ -619,13 +427,13 @@ export default function AIChat() {
                   type="file"
                   accept=".pdf,.xlsx,.jpg,.jpeg,.png,.webp,.tif,.tiff"
                   onChange={handleFileChange}
-                  disabled={loading || submitting}
+                  disabled={loading}
                 />
                 <button
                   type="button"
                   className="cb-attach-button"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={loading || submitting}
+                  disabled={loading}
                 >
                   <span>＋</span> Attach file
                 </button>
@@ -636,9 +444,9 @@ export default function AIChat() {
               <button
                 className="cb-send-button"
                 type="submit"
-                disabled={loading || submitting || (!question.trim() && !uploadFile)}
+                disabled={loading || (!question.trim() && !uploadFile)}
               >
-                {loading ? "Working…" : uploadFile ? "Extract ↗" : "Send ↗"}
+                {loading ? "Working…" : uploadFile ? "Extract Special Masses ↗" : "Send ↗"}
               </button>
             </div>
           </form>

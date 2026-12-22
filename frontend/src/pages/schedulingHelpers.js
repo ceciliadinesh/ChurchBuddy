@@ -156,7 +156,8 @@ export function getDateOnly(value) {
 
 // Time chosen when the date was frozen (defaults to 7:00 AM for old records)
 export function getFrozenTime(item) {
-    return formatMassTime(item?.frozen_time || "7:00 AM");
+    const raw = String(item?.frozen_time || "7:00 AM").trim().toUpperCase();
+    return raw === "ALL DAY" ? "ALL DAY" : formatMassTime(raw);
 }
 
 // All frozen date+time entries for one calendar date
@@ -171,7 +172,8 @@ export function isSlotFrozen(frozenDates, dateStr, timeLabel) {
     return frozenDates.some(
         (item) =>
             getDateOnly(item.frozen_date) === dateStr &&
-            getFrozenTime(item) === timeLabel
+            (getFrozenTime(item) === "ALL DAY" ||
+                getFrozenTime(item) === timeLabel)
     );
 }
 

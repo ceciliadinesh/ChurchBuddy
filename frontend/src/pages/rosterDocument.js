@@ -170,6 +170,21 @@ export function buildRosterGroups(
                 });
             });
 
+            // An ALL DAY freeze replaces every lector and Sunday note
+            // with one full-width special-service entry in the export.
+            const allDayServices = frozenForDate
+                .filter((item) => getFrozenTime(item) === "ALL DAY")
+                .map((item) => String(item.reason || "").trim())
+                .filter(Boolean);
+
+            if (allDayServices.length) {
+                rows.length = 0;
+                rows.push({
+                    reading: "",
+                    slots: [[], [], [], []],
+                });
+            }
+
             // Keep one row for dates that have no assignments or notes
             if (rows.length === 0) {
                 rows.push({
@@ -182,6 +197,7 @@ export function buildRosterGroups(
                 dateValue,
                 ...formatRosterDate(dateValue),
                 rows,
+                allDayServices,
             };
         });
 }
@@ -226,7 +242,17 @@ export function buildRosterDocument(
                             `
                             : "";
 
-                    const slotCells = row.slots
+                    const allDayCell = index === 0 && group.allDayServices?.length
+                        ? `<td class="special all-day-service" colspan="4">${
+                            group.allDayServices.map((service) =>
+                                `<div class="special-text">${escapeHtml(service)}</div>`
+                            ).join("")
+                        }</td>`
+                        : "";
+
+                    const slotCells = group.allDayServices?.length
+                        ? ""
+                        : row.slots
                         .map((slotItems) => {
                             const content = slotItems
                                 .map(
@@ -260,7 +286,7 @@ export function buildRosterDocument(
                                 ${escapeHtml(row.reading)}
                             </td>
 
-                            ${slotCells}
+                            ${allDayCell || slotCells}
                         </tr>
                     `;
                 })
@@ -320,6 +346,13 @@ export function buildRosterDocument(
     vertical-align: middle;
     font-weight: 700;
     overflow-wrap: anywhere;
+  }
+  td.all-day-service {
+    padding: 9px 12px;
+    background: #f1f1f1;
+  }
+  td.all-day-service .special-text + .special-text {
+    margin-top: 5px;
   }
   .special-text {
     text-align: center;

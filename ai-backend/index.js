@@ -10,7 +10,7 @@ const ExcelJS = require("exceljs");
 const PDFDocument = require("pdfkit");
 const { distance } = require("fastest-levenshtein");
 const { interpretIntent } = require("./chat/intent-interpreter");
-const { parseMonthlyInput } = require("./services/monthly-input-parser");
+const { splitSections, parseSpecialServices } = require("./services/monthly-input-parser");
 const { createAvailabilitySubmissionPreview } = require("./services/availability-submission-preview");
 const { uploadAvailabilityFile } = require("./middleware/file-upload");
 const { detectFileType } = require("./services/file-validation");
@@ -150,6 +150,16 @@ async function getMonthlyAvailability(authorization, formId) {
 
 async function getAssignments(authorization, formId) {
     const response = await fastapi(authorization).get(`/assignments/${formId}`);
+    return response.data;
+}
+
+async function getFrozenDates(authorization, formId) {
+    const response = await fastapi(authorization).get(`/frozen-dates/${formId}`);
+    return response.data;
+}
+
+async function getFrozenDates(authorization, formId) {
+    const response = await fastapi(authorization).get(`/frozen-dates/${formId}`);
     return response.data;
 }
 
@@ -339,6 +349,54 @@ function getRequestedResponsibility(message) {
     }
 
     return null;
+}
+
+function getWeekdayOccurrence(message, month, year) {
+    const weekdays = {
+        sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
+        thursday: 4, friday: 5, saturday: 6
+    };
+
+    const weekdayMatch = message.match(
+        /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i
+    );
+    if (!weekdayMatch) return null;
+
+    const weekdayName = weekdayMatch[1].toLowerCase();
+    const ordinalMatch = message.match(
+        /\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\b/i
+    );
+
+    if (!ordinalMatch) {
+        return { weekdayName, date: null };
+    }
+
+    const ordinalText = ordinalMatch[1].toLowerCase();
+    const ordinalMap = {
+        first: 1, "1st": 1, second: 2, "2nd": 2,
+        third: 3, "3rd": 3, fourth: 4, "4th": 4,
+        fifth: 5, "5th": 5
+    };
+
+    const targetWeekday = weekdays[weekdayName];
+    let day;
+
+    if (ordinalText === "last") {
+        const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+        const lastWeekday = new Date(Date.UTC(year, month - 1, lastDay)).getUTCDay();
+        day = lastDay - ((lastWeekday - targetWeekday + 7) % 7);
+    } else {
+        const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+        day = 1 + ((targetWeekday - firstWeekday + 7) % 7)
+            + (ordinalMap[ordinalText] - 1) * 7;
+    }
+
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (day < 1 || day > daysInMonth) {
+        return { weekdayName, date: null, invalidOrdinal: true };
+    }
+
+    return { weekdayName, date: { day, month, year } };
 }
 
 function getRequestedDate(message) {
@@ -1288,8 +1346,9 @@ app.post("/api/availability/extract", requireAdmin, (req, res, next) => {
         const expectedMime = {
             image: req.file.mimetype.startsWith("image/"),
             pdf: req.file.mimetype === "application/pdf",
-            xlsx: req.file.mimetype ===
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            xlsx: req.file.mimetype === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            xls: req.file.mimetype === "application/vnd.ms-excel",
+            docx: req.file.mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         };
 
         if (!expectedMime[fileType]) {
@@ -1350,8 +1409,114 @@ app.post("/api/availability/extract", requireAdmin, (req, res, next) => {
             { monthlyFormId, month, year }
         );
 
+        // The selected monthly form is authoritative for the upload.
+        // Save only services actually extracted from the Special Masses section.
+        const sections = splitSections(extraction.text);
+        const specialResult = parseSpecialServices(
+            sections.specialText,
+            month,
+            year
+        );
+
+        const specialServices = specialResult.entries;
+        const specialWarnings = [...specialResult.warnings];
+        let savedSpecialServices = [];
+
+        if (specialServices.length) {
+            const existingResponse = await fastapi(authorization)
+                .get(`/frozen-dates/${monthlyFormId}`);
+            const existingFrozen = Array.isArray(existingResponse.data)
+                ? existingResponse.data
+                : [];
+
+            const allDayByDate = new Map();
+            const timeEntries = [];
+
+            for (const entry of specialServices) {
+                if (entry.freeze_scope === "day") {
+                    const services = allDayByDate.get(entry.date) || [];
+                    if (!services.some(service =>
+                        service.time === entry.time &&
+                        service.name === entry.service_name
+                    )) {
+                        services.push({ time: entry.time, name: entry.service_name });
+                    }
+                    allDayByDate.set(entry.date, services);
+                } else {
+                    timeEntries.push(entry);
+                }
+            }
+
+            const formatService = service => {
+                const [hours, minutes] = service.time.split(":").map(Number);
+                const displayHour = hours % 12 || 12;
+                const suffix = hours >= 12 ? "PM" : "AM";
+                return `${displayHour}:${String(minutes).padStart(2, "0")} ${suffix} — ${service.name}`;
+            };
+
+            const saveQueue = [
+                ...timeEntries.map(entry => ({
+                    date: entry.date,
+                    time: ({
+                        "07:00": "7:00 AM",
+                        "07:30": "7:30 AM",
+                        "09:45": "9:45 AM",
+                        "18:00": "6:00 PM"
+                    })[entry.time],
+                    reason: entry.service_name
+                })),
+                ...[...allDayByDate.entries()].map(([date, services]) => ({
+                    date,
+                    time: "ALL DAY",
+                    reason: services.map(formatService).join("; ").slice(0, 100)
+                }))
+            ];
+
+            for (const item of saveQueue) {
+                const sameDateRows = existingFrozen.filter(row =>
+                    String(row.frozen_date).slice(0, 10) === item.date
+                );
+                const existingWholeDay = sameDateRows.find(row =>
+                    String(row.frozen_time || "").trim().toUpperCase() === "ALL DAY"
+                );
+
+                if (item.time === "ALL DAY" && existingWholeDay) {
+                    const response = await fastapi(authorization).patch(
+                        `/frozen-dates/${existingWholeDay.id}`,
+                        { reason: item.reason }
+                    );
+                    existingWholeDay.reason = item.reason;
+                    savedSpecialServices.push(response.data);
+                    continue;
+                }
+
+                const duplicate = sameDateRows.some(row => {
+                    const existingTime =
+                        String(row.frozen_time || "").trim().toUpperCase();
+                    return existingTime === "ALL DAY" || existingTime === item.time;
+                });
+
+                if (duplicate) continue;
+
+                const response = await fastapi(authorization).post("/frozen-dates/", {
+                    monthly_form_id: monthlyFormId,
+                    frozen_date: item.date,
+                    frozen_time: item.time,
+                    reason: item.reason
+                });
+
+                existingFrozen.push(response.data);
+                savedSpecialServices.push(response.data);
+            }
+        }
+
         return res.json({
             saved: false,
+            specialServices,
+            savedSpecialServices,
+            specialWarnings,
+            specialServicesSaved: savedSpecialServices.length,
+            specialServicesFound: specialServices.length,
             message: parsedEntries.length
                 ? "Extraction and preview completed. No availability was submitted."
                 : "Document text extracted. No numbered lector availability entries were found.",
@@ -1552,23 +1717,18 @@ app.post("/api/chat", chatLimiter, requireAdmin, async (req, res) => {
 
         const authorization = req.adminAuthorization;
 
-        // MONTHLY PLANNING PREVIEW — PARSING AND VALIDATION ONLY.
-        // No availability submissions or assignments are saved here.
+        // SPECIAL MASS CHAT INPUT — save services as frozen dates only.
         if (hasMonthlyPlanningHeading) {
             const monthlyFormId = Number(req.body?.monthlyFormId);
 
             if (!Number.isInteger(monthlyFormId) || monthlyFormId < 1) {
                 return res.status(400).json({
-                    error: "Select a valid monthly form before submitting planning text."
+                    error: "Select a valid monthly form before submitting Special Mass text."
                 });
             }
 
-            const [formsForPreview, lectorsForPreview] = await Promise.all([
-                getMonthlyForms(authorization),
-                getLectors(authorization)
-            ]);
-
-            const selectedForm = formsForPreview.find(
+            const formsForSpecials = await getMonthlyForms(authorization);
+            const selectedForm = formsForSpecials.find(
                 item => Number(item.id) === monthlyFormId
             );
 
@@ -1591,55 +1751,120 @@ app.post("/api/chat", chatLimiter, requireAdmin, async (req, res) => {
             }
 
             try {
-                const parsed = parseMonthlyInput(message, {
+                const sections = splitSections(message);
+                const specialResult = parseSpecialServices(
+                    sections.specialText,
                     month,
-                    year,
-                    lectors: lectorsForPreview.filter(isActive)
-                });
+                    year
+                );
+                const specialServices = specialResult.entries;
+                const specialWarnings = [...specialResult.warnings];
+                const savedSpecialServices = [];
 
-                const availabilityPreview =
-                    createAvailabilitySubmissionPreview(
-                        parsed.lector_availability,
-                        { monthlyFormId, month, year }
-                    );
+                if (specialServices.length) {
+                    const existingResponse = await fastapi(authorization)
+                        .get(`/frozen-dates/${monthlyFormId}`);
+                    const existingFrozen = Array.isArray(existingResponse.data)
+                        ? existingResponse.data
+                        : [];
 
-                const readyCount = availabilityPreview.filter(
-                    item => item.ready_for_submission
-                ).length;
+                    const allDayByDate = new Map();
+                    const timeEntries = [];
 
-                const reviewCount = availabilityPreview.filter(
-                    item => item.requires_manual_review
-                ).length;
+                    for (const entry of specialServices) {
+                        if (entry.freeze_scope === "day") {
+                            const services = allDayByDate.get(entry.date) || [];
+                            if (!services.some(service =>
+                                service.time === entry.time &&
+                                service.name === entry.service_name
+                            )) {
+                                services.push({
+                                    time: entry.time,
+                                    name: entry.service_name
+                                });
+                            }
+                            allDayByDate.set(entry.date, services);
+                        } else {
+                            timeEntries.push(entry);
+                        }
+                    }
+
+                    const formatService = service => {
+                        const [hours, minutes] = service.time.split(":").map(Number);
+                        const displayHour = hours % 12 || 12;
+                        const suffix = hours >= 12 ? "PM" : "AM";
+                        return `${displayHour}:${String(minutes).padStart(2, "0")} ${suffix} — ${service.name}`;
+                    };
+
+                    const saveQueue = [
+                        ...timeEntries.map(entry => ({
+                            date: entry.date,
+                            time: ({
+                                "07:00": "7:00 AM",
+                                "07:30": "7:30 AM",
+                                "09:45": "9:45 AM",
+                                "18:00": "6:00 PM"
+                            })[entry.time],
+                            reason: entry.service_name
+                        })),
+                        ...[...allDayByDate.entries()].map(([date, services]) => ({
+                            date,
+                            time: "ALL DAY",
+                            reason: services.map(formatService).join("; ").slice(0, 100)
+                        }))
+                    ];
+
+                    for (const item of saveQueue) {
+                        const sameDateRows = existingFrozen.filter(row =>
+                            String(row.frozen_date).slice(0, 10) === item.date
+                        );
+                        const existingWholeDay = sameDateRows.find(row =>
+                            String(row.frozen_time || "").trim().toUpperCase() === "ALL DAY"
+                        );
+
+                        if (item.time === "ALL DAY" && existingWholeDay) {
+                            const response = await fastapi(authorization).patch(
+                                `/frozen-dates/${existingWholeDay.id}`,
+                                { reason: item.reason }
+                            );
+                            existingWholeDay.reason = item.reason;
+                            savedSpecialServices.push(response.data);
+                            continue;
+                        }
+
+                        const duplicate = sameDateRows.some(row => {
+                            const existingTime =
+                                String(row.frozen_time || "").trim().toUpperCase();
+                            return existingTime === "ALL DAY" ||
+                                existingTime === item.time;
+                        });
+
+                        if (duplicate) continue;
+
+                        const response = await fastapi(authorization).post("/frozen-dates/", {
+                            monthly_form_id: monthlyFormId,
+                            frozen_date: item.date,
+                            frozen_time: item.time,
+                            reason: item.reason
+                        });
+
+                        existingFrozen.push(response.data);
+                        savedSpecialServices.push(response.data);
+                    }
+                }
 
                 return res.json({
-                    reply:
-                        `Monthly planning preview created for ${selectedForm.title || `${month}/${year}`}. ` +
-                        `${parsed.special_services.length} special services and ` +
-                        `${parsed.lector_availability.length} lector availability records parsed. ` +
-                        `${readyCount} availability records passed validation; ` +
-                        `${reviewCount} require manual review. ` +
-                        `${parsed.warnings.length} warnings. Nothing was saved. ` +
-                        `Automatic assignment preview is not available yet.`,
-                    monthlyInputPreview: {
-                        monthlyFormId,
-                        month: parsed.month,
-                        year: parsed.year,
-                        special_services: parsed.special_services,
-                        frozen_time_slots: parsed.frozen_time_slots,
-                        whole_day_frozen_dates: parsed.whole_day_frozen_dates,
-                        manual_special_services: parsed.manual_special_services,
-                        lector_availability: parsed.lector_availability,
-                        availability_submission_preview: availabilityPreview,
-                        assignment_preview: null,
-                        assignment_preview_message:
-                            "Not run: the main FastAPI assignment endpoint is not read-only.",
-                        warnings: parsed.warnings,
-                        requires_manual_review:
-                            parsed.requires_manual_review || reviewCount > 0,
-                        preview_only: true
-                    }
+                    reply: specialServices.length
+                        ? `Found ${specialServices.length} Special Mass / Community Service entries for ${selectedForm.title || `${month}/${year}`}. Saved or updated ${savedSpecialServices.length} frozen date records in Monthly Schedule. No lector assignments were created.${specialWarnings.length ? ` ${specialWarnings.length} date or extraction warnings were detected.` : ""}`
+                        : `I couldn't identify any Special Mass or Community Service entries for ${selectedForm.title || `${month}/${year}`}. Nothing was saved.`,
+                    specialServices,
+                    savedSpecialServices,
+                    specialWarnings,
+                    specialServicesFound: specialServices.length,
+                    specialServicesSaved: savedSpecialServices.length
                 });
             } catch (error) {
+                console.error("Special Mass chat extraction failed:", error);
                 return res.status(422).json({ error: error.message });
             }
         }
@@ -1791,25 +2016,67 @@ app.post("/api/chat", chatLimiter, requireAdmin, async (req, res) => {
         // IDENTIFY MONTH, YEAR AND DATE
         // ------------------------------------
 
-        const interpretedDate = interpretedIntent?.date
+        // Resolve ordinal weekday replies before considering AI-interpreted dates.
+        // Example: "LAST SUNDAY" means the last Sunday in the selected monthly form.
+        const ordinalWeekdayPattern =
+            /\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\s+(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i;
+
+        const previousWeekdayMessage = previousUserMessages.find(item =>
+            /\\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\\b/i.test(item)
+        ) || "";
+
+        const ordinalContext = `${message} ${previousWeekdayMessage}`;
+        const ordinalWeekdayMatch = ordinalContext.match(ordinalWeekdayPattern);
+        let ordinalRequestedDate = null;
+
+        if (ordinalWeekdayMatch) {
+            let ordinalForm = null;
+
+            if (req.body?.monthlyFormId) {
+                ordinalForm = monthlyForms.find(
+                    form => Number(form.id) === Number(req.body.monthlyFormId)
+                );
+            }
+
+            if (!ordinalForm) {
+                ordinalForm = defaultForm(monthlyForms);
+            }
+
+            if (ordinalForm) {
+                const ordinalResult = getWeekdayOccurrence(
+                    ordinalContext,
+                    Number(ordinalForm.month),
+                    Number(ordinalForm.year)
+                );
+
+                if (ordinalResult?.date) {
+                    ordinalRequestedDate = ordinalResult.date;
+                }
+            }
+        }
+
+        const interpretedDate = !ordinalRequestedDate && interpretedIntent?.date
             ? (() => {
                 const [year, month, day] = interpretedIntent.date.split("-").map(Number);
                 return { day, month, year };
             })()
             : null;
 
-        const requestedDate = getRequestedDate(message) || interpretedDate;
+        const requestedDate =
+            ordinalRequestedDate || getRequestedDate(message) || interpretedDate;
+        let resolvedRequestedDate = requestedDate;
 
+        // Only the current user message may explicitly override the selected month.
+        // Never infer a month from AI interpretation or previous conversation history.
         let requestedMonth = requestedDate
             ? requestedDate.month
-            : (interpretedIntent?.month || getRequestedMonth(message));
+            : getRequestedMonth(message);
 
         let requestedYear =
             (requestedDate && requestedDate.year) ||
-            interpretedIntent?.year ||
             getRequestedYear(message);
 
-        if (!requestedMonth && followUp) {
+        if (!requestedMonth && followUp && !req.body?.monthlyFormId) {
             for (const previous of previousUserMessages) {
                 const earlierMonth = getRequestedMonth(previous);
 
@@ -1863,12 +2130,50 @@ app.post("/api/chat", chatLimiter, requireAdmin, async (req, res) => {
                 }
 
                 selectedForm = matchingForms[0];
+            } else if (req.body?.monthlyFormId) {
+                const requestedFormId = Number(req.body.monthlyFormId);
+                selectedForm = monthlyForms.find(
+                    form => Number(form.id) === requestedFormId
+                );
+
+                if (!selectedForm) {
+                    return res.status(400).json({
+                        error: "The selected monthly form could not be found. Please select the month again."
+                    });
+                }
             } else {
                 selectedForm = defaultForm(monthlyForms);
                 usedDefaultForm = true;
 
                 if (!selectedForm) {
                     return res.json({ reply: "There are no monthly forms yet." });
+                }
+            }
+
+            if (!requestedDate) {
+                const weekdayRequest = getWeekdayOccurrence(
+                    message,
+                    Number(selectedForm.month),
+                    Number(selectedForm.year)
+                );
+
+                if (weekdayRequest && !weekdayRequest.date) {
+                    const name = weekdayRequest.weekdayName;
+                    const displayName = name.charAt(0).toUpperCase() + name.slice(1);
+
+                    if (weekdayRequest.invalidOrdinal) {
+                        return res.json({
+                            reply: `There is no ${name} matching that occurrence in ${formTitle}.`
+                        });
+                    }
+
+                    return res.json({
+                        reply: `Which ${displayName} do you mean — first, second, third, fourth, fifth, or last?`
+                    });
+                }
+
+                if (weekdayRequest?.date) {
+                    resolvedRequestedDate = weekdayRequest.date;
                 }
             }
 
@@ -1886,13 +2191,39 @@ app.post("/api/chat", chatLimiter, requireAdmin, async (req, res) => {
                 : text
         });
 
+        const weekdayMention = selectedForm
+            ? getWeekdayOccurrence(
+                message,
+                Number(selectedForm.month),
+                Number(selectedForm.year)
+            )
+            : null;
+
+        const hasExplicitCalendarDate =
+            /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i.test(message) ||
+            /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?\b/i.test(message);
+
+        if (weekdayMention && !weekdayMention.date && !hasExplicitCalendarDate) {
+            const displayName = weekdayMention.weekdayName.charAt(0).toUpperCase()
+                + weekdayMention.weekdayName.slice(1);
+
+            return res.json({
+                reply: `Which ${displayName} do you mean — first, second, third, fourth, fifth, or last?`
+            });
+        }
+
+        const asksAvailability = /\b(available|availability|unavailable)\b/i.test(message);
+        if (selectedForm && asksAvailability && availability.length === 0) {
+            return send(`No lector availability has been submitted for ${formTitle}.`);
+        }
+
         // ------------------------------------
         // DATE-BASED AVAILABILITY OR ASSIGNMENTS
         // ------------------------------------
 
-        if (requestedDate) {
+        if (resolvedRequestedDate) {
             const dateToCheck = {
-                ...requestedDate,
+                ...resolvedRequestedDate,
                 year: requestedDate.year || selectedForm.year
             };
 
@@ -1952,6 +2283,38 @@ app.post("/api/chat", chatLimiter, requireAdmin, async (req, res) => {
                     rows.join("\n")
                 );
             }
+
+            const frozenDates = await getFrozenDates(authorization, selectedForm.id);
+            const dateString = isoDate(dateToCheck.year, dateToCheck.month, dateToCheck.day);
+
+            const specialNotes = frozenDates.filter(item =>
+                String(item.frozen_date).slice(0, 10) === dateString &&
+                String(item.reason || "").trim()
+            );
+
+            if (specialNotes.length) {
+                const asksWhoWasAssigned =
+                    /\b(who|which lector|lector|assigned|reading|read)\b/i.test(message);
+
+                if (asksWhoWasAssigned) {
+                    const requestedTime = message.match(
+                        /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i
+                    );
+                    return send(
+                        `No lector is assigned${requestedTime ? ` at ${requestedTime[0]}` : ""} on ${prettyDate(dateToCheck)}. This is a Special Mass.`
+                    );
+                }
+
+                const noteLines = specialNotes.map(item =>
+                    `- ${item.frozen_time || "Time not specified"}: ${String(item.reason).trim()}`
+                );
+
+                return send(
+                    `Special Mass note for ${prettyDate(dateToCheck)}:\n\n` +
+                    noteLines.join("\n")
+                );
+            }
+
 
             const requestedResponsibility = getRequestedResponsibility(message);
 
@@ -2076,6 +2439,37 @@ app.post("/api/chat", chatLimiter, requireAdmin, async (req, res) => {
                     reply: `There are ${allLectors.length} lector records in ChurchBuddy (${activeLectors.length} active).`
                 });
             }
+        }
+
+        // ------------------------------------
+        // WHO HAS SUBMITTED
+        // ------------------------------------
+
+        if (
+            selectedForm &&
+            /\b(who|which|list|show|tell me|give me)\b/i.test(message) &&
+            /\b(submitted|submit|filled|sent)\b/i.test(message) &&
+            /\b(form|availability|submission|submissions)\b/i.test(message)
+        ) {
+            const submittedIds = new Set(
+                availability
+                    .map(record => Number(record.lector_id))
+                    .filter(id => Number.isInteger(id) && id > 0)
+            );
+
+            const names = activeLectors
+                .filter(lector => submittedIds.has(Number(lector.id)))
+                .map(fullNameOf)
+                .sort((a, b) => a.localeCompare(b));
+
+            if (!names.length) {
+                return send(`No active lectors have submitted availability for ${formTitle}.`);
+            }
+
+            return send(
+                `${names.length} active lectors have submitted availability for ${formTitle}:\n\n` +
+                names.map((name, index) => `${index + 1}. ${name}`).join("\n")
+            );
         }
 
         // ------------------------------------

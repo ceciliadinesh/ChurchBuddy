@@ -47,13 +47,17 @@ def clean_time(value: str | None) -> str | None:
 
     value = value.strip().upper()
 
+    # ALL DAY freezes every Mass slot on the selected date.
+    if value == "ALL DAY":
+        return value
+
     # Accept "07:00 AM" as well as "7:00 AM".
     if value.startswith("0"):
         value = value[1:]
 
     if value not in ALLOWED_FROZEN_TIMES:
         raise ValueError(
-            "Frozen time must be 7:00 AM, 7:30 AM, 9:45 AM or 6:00 PM."
+            "Frozen time must be ALL DAY, 7:00 AM, 7:30 AM, 9:45 AM or 6:00 PM."
         )
 
     return value
