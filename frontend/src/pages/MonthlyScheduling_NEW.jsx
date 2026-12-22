@@ -849,9 +849,23 @@ export default function MonthlyScheduling() {
             const result = await request(path, { method: "POST" });
 
             if (action === "auto") {
-                setMessage(
-                    `${result.message} Eligible lectors: ${result.eligible_lectors}. Assigned: ${result.assignments_created}. Left unfilled: ${result.positions_left_unfilled}. Frozen positions skipped: ${result.frozen_positions_skipped}.`
+                const eligible = Number(
+                    result.eligible_lectors ?? result.lectors_with_availability ?? 0
                 );
+                const unfilled = Number(result.positions_left_unfilled ?? 0);
+                const summary =
+                    `${result.message} Eligible lectors: ${eligible}. ` +
+                    `Assigned: ${result.assignments_created ?? 0}. ` +
+                    `Left unfilled: ${unfilled}. ` +
+                    `Frozen positions skipped: ${result.frozen_positions_skipped ?? 0}.`;
+
+                if (eligible === 0) {
+                    setError(summary);
+                } else if (unfilled > 0) {
+                    setError(summary);
+                } else {
+                    setMessage(summary);
+                }
             } else {
                 setMessage(
                     `${result.message} Created: ${result.positions_created}. Already existed: ${result.existing_positions_skipped}.`
