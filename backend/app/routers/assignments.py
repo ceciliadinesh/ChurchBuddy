@@ -438,14 +438,13 @@ FILL_PASSES = [
     ("preferences_met", frozenset(), False),
     ("ignore_responsibility", frozenset({"responsibility"}), False),
     ("ignore_day_and_time", SOFT_RULES, False),
-    ("include_non_submitters", SOFT_RULES, True),
 ]
 
 # Optional last pass (only with ?allow_unavailable=true).
 UNAVAILABLE_PASS = (
     "include_unavailable",
     SOFT_RULES | {"unavailable"},
-    True,
+    False,
 )
 
 RULE_DESCRIPTIONS = {
@@ -1083,13 +1082,14 @@ def auto_assign_lectors(
         # Even-share reference (informational only, NOT a limit):
         # every position this month divided by the submitting lectors.
 
-        share_pool = submitters or active_lectors
-
         total_positions = len(open_positions) + sum(
             assignment_counts[lector.id] for lector in active_lectors
         )
 
-        fair_share = max(1, math.ceil(total_positions / len(share_pool)))
+        fair_share = (
+            max(1, math.ceil(total_positions / len(submitters)))
+            if submitters else 0
+        )
 
         # ---------- helpers ----------
 
@@ -1405,7 +1405,12 @@ def auto_assign_lectors(
         if lector.id in submission_map or assignment_counts[lector.id] > 0
     ]
 
-    if unfilled_positions:
+    if not submitters:
+        message = (
+            "No lectors submitted availability for this month. "
+            "There are 0 eligible lectors for auto-assignment."
+        )
+    elif unfilled_positions:
         message = (
             f"{len(unfilled_positions)} positions could not be filled "
             "without breaking the one-Mass-per-day / rest-day rules."
@@ -1417,6 +1422,7 @@ def auto_assign_lectors(
         "message": message,
         "monthly_form_id": monthly_form_id,
         "active_lectors": pool_size,
+        "eligible_lectors": len(submitters),
         "lectors_with_availability": len(submitters),
         "even_share_reference": fair_share,
         "fewest_assignments": min(all_counts, default=0),
